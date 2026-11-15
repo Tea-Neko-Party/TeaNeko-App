@@ -75,6 +75,7 @@ import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMCallLimits.T
  * <br>2026/11/05：显式确认必需结果的非空契约，避免直接解引用可空值。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：局部及共享模型预算拒绝公开真实额度，不发出额外请求。
+ * <br>2026/11/10：验证路由独立时限、整轮上限及迟到响应。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -82,6 +83,45 @@ import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMCallLimits.T
  * @version 4.9.1-l
  */
 class LLMInteractionExecutionTest {
+    /** 2026/11/10：独立路由可越过旧六十秒阶段默认值，下一轮仍服从整轮截止时间。 */
+    @Test
+    void routeTimeoutOverridesStageDefaultButNotWholeTurn() {
+        when(models.requestTimeout(any())).thenReturn(java.util.Optional.of(Duration.ofSeconds(90)));
+        try (var parent = runtime.parent(defaults.limits());
+             var run = execution(parent, defaults, tools((call, context) -> CompletableFuture.completedStage("完成")))) {
+            var first = run.callModel(prompt()).toCompletableFuture();
+            runtime.runAll();
+            assertEquals(Duration.ofSeconds(90), policies.getFirst().timeout());
+            runtime.advance(Duration.ofSeconds(70));
+            assertFalse(first.isDone());
+            reply();
+            assertTrue(first.isDone());
+            first.join();
+            var second = run.callModel(prompt()).toCompletableFuture();
+            runtime.runAll();
+            runtime.advance(Duration.ofSeconds(50));
+            assertTrue(second.isCompletedExceptionally());
+        }
+        assertEquals(0, runtime.pendingTimers());
+    }
+
+    /** 2026/11/10：较短的路由时限按配置生效，不继续等待全局默认阶段。 */
+    @Test
+    void shorterRouteTimeoutStopsModelAtConfiguredDeadline() {
+        when(models.requestTimeout(any())).thenReturn(java.util.Optional.of(Duration.ofSeconds(5)));
+        try (var parent = runtime.parent(defaults.limits());
+             var run = execution(parent, defaults, tools((call, context) -> CompletableFuture.completedStage("完成")))) {
+            var pending = run.callModel(prompt()).toCompletableFuture();
+            runtime.runAll();
+            runtime.advance(Duration.ofSeconds(5));
+            assertTrue(pending.isCompletedExceptionally());
+            assertEquals(Duration.ofSeconds(5), policies.getFirst().timeout());
+            reply();
+            assertTrue(pending.isCompletedExceptionally());
+        }
+        assertEquals(0, runtime.pendingTimers());
+    }
+
     private final InteractionRuntime runtime = new InteractionRuntime();
     private final ILLMModelService models = mock(ILLMModelService.class);
     private final List<ILLMPrompt> prompts = new ArrayList<>();

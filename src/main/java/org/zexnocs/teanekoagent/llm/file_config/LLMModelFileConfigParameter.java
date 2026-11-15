@@ -18,6 +18,7 @@ import org.zexnocs.teanekoagent.llm.framework.model.LLMOptionBoundary;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ILLMModelOptions;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.LLMResponseFormat;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,7 @@ import java.util.Optional;
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：接收可选 image-input 配置，省略时保留原能力判断。
+ * <br>2026/11/10：独立请求时限保留在配置与执行策略，不发送给模型协议。
  *
  * @author zExNocs
  * @date 2026/11/02
@@ -120,6 +122,26 @@ public class LLMModelFileConfigParameter {
     @Nullable
     @org.zexnocs.teanekocore.framework.description.Description("图片输入声明；true 允许、false 禁止，省略则按协议已知型号判断。")
     private Boolean imageInput;
+
+    /** 2026/11/10：可选单次模型请求时限，不覆盖整轮与交付截止时间。 */
+    @Nullable
+    @org.zexnocs.teanekocore.framework.description.Description("单次模型请求时限（秒），范围 1–600；省略沿用调用方默认值，仍受整轮及交付总时限限制。")
+    private Integer timeoutSeconds;
+
+    /**
+     * 解析本地执行设置，独立于供应商生成参数。
+     * @return 显式请求时限，未配置时为空
+     * @throws LLMConfigurationException 当秒数不在 1–600 范围内时
+     */
+    public Optional<Duration> requestTimeout() {
+        if (timeoutSeconds == null) {
+            return Optional.empty();
+        }
+        if (timeoutSeconds < 1 || timeoutSeconds > 600) {
+            throw new LLMConfigurationException("模型 timeout-seconds 必须在 1–600 秒之间。");
+        }
+        return Optional.of(Duration.ofSeconds(timeoutSeconds));
+    }
 
     /**
      * 模型最多生成的 token 数量。
@@ -235,6 +257,8 @@ public class LLMModelFileConfigParameter {
      * @throws LLMConfigurationException 当模型路由、凭据或本地配置不满足调用边界时
      */
     public LLMModelOptions toOptions(@Nullable ILLMModelOptions baseOptions) {
+        // 2026/11/10：保存与实际装配共同验证请求时限，但不将执行字段混入模型参数。
+        requestTimeout();
         // 2026/11/04：选定模型必须提供完整容量声明，禁止回退为隐含输出常量。
         if (maxTokens == null || maxTokens < 1 || contextWindowTokens == null) {
             throw new LLMConfigurationException("模型配置必须填写正数 max-tokens 和 context-window-tokens。");

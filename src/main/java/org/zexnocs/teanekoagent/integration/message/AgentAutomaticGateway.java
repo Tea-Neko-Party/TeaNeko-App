@@ -28,6 +28,7 @@ import org.zexnocs.teanekoagent.runtime.context.IAgentCapturedContext;
 import org.zexnocs.teanekoagent.runtime.context.IAgentContextReference;
 import org.zexnocs.teanekoagent.runtime.context.IAgentContextReferences;
 import org.zexnocs.teanekoagent.runtime.delivery.AgentReplyPlan;
+import org.zexnocs.teanekoagent.runtime.delivery.AgentReplyQueueLimits;
 import org.zexnocs.teanekoagent.runtime.delivery.AgentReplySender;
 import org.zexnocs.teanekoagent.runtime.delivery.IAgentDeliveryLedger;
 import org.zexnocs.teanekoagent.runtime.delivery.IAgentReplyDelivery;
@@ -40,7 +41,9 @@ import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.utils.StableDigest;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -65,13 +68,26 @@ import java.util.concurrent.CompletionStage;
  *
  * <br>2026/11/05：发送前复核分别报告拒绝状态、目标和计划变化，保留原诊断。
  * <br>2026/11/07：通过引用端口资格选择可选记忆，停用后的基础自动回复不触碰记忆存储。
+ * <br>2026/11/10：普通消息按完整交付时限授予触发票据。
+ *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public final class AgentAutomaticGateway implements AutoCloseable {
+    /**
+     * 2026/11/10：普通消息票据与完整交付时限一致，避免多轮生成仍有效却在六十秒失去准入。
+     * @param signal 已核实的原生消息信号
+     * @return 满足当前策略和占用约束时的票据
+     */
+    public Optional<AgentTriggerGate.Ticket> acquire(AgentTriggerGate.Signal signal) {
+        var timeout = coordinator == null ? Duration.ofSeconds(AgentReplyQueueLimits.defaults().timeoutSeconds())
+                : coordinator.timeout();
+        return triggers.acquire(signal, timeout);
+    }
+
     private java.util.function.Predicate<AgentScope> failureReplies = scope -> true;
 
     /**

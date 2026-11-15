@@ -10,6 +10,8 @@ import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptions;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMProviderAccess;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ILLMModelOptions;
 
+import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -17,13 +19,23 @@ import java.util.function.Supplier;
  *
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
+ * <br>2026/11/10：配置来源可声明独立的模型请求时限。
  *
  * @author zExNocs
  * @date 2026/11/04
  * @since 4.8.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public interface ILLMRouteSource {
+    /**
+     * 从当前配置读取可选请求时限；调用方在 fixed 边界内核对配置代次。
+     * @param route 完整路由
+     * @return 显式时限，未声明时沿用宿主默认值
+     */
+    default Optional<Duration> requestTimeout(String route) {
+        return Optional.empty();
+    }
+
     /**
      * @param route 完整路由
      * @return 实际注册的协议 ID

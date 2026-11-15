@@ -4,6 +4,8 @@
 # 2026/11/04：每个启用模型须填写 max-tokens 和真实 context-window-tokens；输入占比默认 0.8。
 # 输入估算不超过上下文占比，且输入加完整输出须能放入总容量；超限拒绝，不自动降低输出。
 # 调用参数、凭据、连接和 metadata 统一放在同一条模型配置中。
+# 2026/11/10：模型条目可选 timeout-seconds（1–600 秒），省略沿用调用方默认时限。
+# 此值限制单次请求，工具续轮分别计时；整轮及交付总截止时间仍可能更早结束。
 # Core YAML 解析器支持 ${变量名} 和 ${变量名:默认值}；字符串占位符建议加引号。
 # 空默认值允许未使用的供应商先不配置密钥，实际调用时才检查所选供应商。
 default-model-id: "${LLM_DEFAULT_MODEL_ID:}"
@@ -17,6 +19,7 @@ models: []
 #     base-url: "${DEEPSEEK_BASE_URL:}"
 #     api-path: "${DEEPSEEK_API_PATH:}"
 #     max-tokens: "${DEEPSEEK_MAX_TOKENS:2048}"
+#     timeout-seconds: 60
 #     context-window-tokens: "${DEEPSEEK_CONTEXT_WINDOW_TOKENS}"
 #     context-input-ratio: 0.8
 #     metadata:
@@ -43,6 +46,7 @@ models: []
 # models:
 #   - id: "gemini"
 #     adapter: "antigravity"
+#     timeout-seconds: 120
 #     model: "${GEMINI_MODEL:YOUR_DEPLOYED_MODEL}"
 #     api-key: "${GEMINI_PROXY_API_KEY:}"
 #     base-url: "${GEMINI_PROXY_BASE_URL:http://127.0.0.1:8045}"

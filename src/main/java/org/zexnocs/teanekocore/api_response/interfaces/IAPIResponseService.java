@@ -2,16 +2,19 @@ package org.zexnocs.teanekocore.api_response.interfaces;
 
 import org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
+import org.zexnocs.teanekocore.api_response.api.APIHeadResult;
 import org.zexnocs.teanekocore.api_response.api.IAPIRequestData;
 import org.zexnocs.teanekocore.api_response.api.IAPIResponseData;
 import org.zexnocs.teanekocore.api_response.exception.APIRequestAnnotationNotFoundException;
 import org.zexnocs.teanekocore.api_response.exception.APIURLErrorException;
 
+import java.net.URI;
 import java.util.function.Supplier;
 
 /**
  * API 响应服务接口
  * <br>2026/11/10：增加复用执行控制的 SSE 完整聚合入口。
+ * <br>2026/11/10：增加无凭据、无重定向及无重试的 HEAD 连通性探测。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -19,6 +22,17 @@ import java.util.function.Supplier;
  * @version 4.9.1-l
  */
 public interface IAPIResponseService {
+    /**
+     * 向可信配置地址发送一次 HEAD，只记录状态与延迟，不发送认证或读取正文。
+     * @param uri 已授权的 HTTP(S) 地址，不得含用户信息、查询或片段
+     * @param execution 探测时限与可选取消控制
+     * @return 收到任意 HTTP 状态后的连通性摘要，传输失败仍异常完成
+     * @throws UnsupportedOperationException 当实现未提供 HEAD 探测时
+     */
+    default TaskFuture<APIHeadResult> probeHead(URI uri, ExecutionPolicy execution) {
+        throw new UnsupportedOperationException("HTTP 服务尚未支持连通性检测。");
+    }
+
     /**
      * 发送 JSON POST 并接收 SSE 数据；无缓存、无自动重试，只有正常 EOF 且聚合校验通过才返回结果。
      * @param requestData 可信连接与请求体

@@ -55,8 +55,10 @@ const structure = ref<Edit>()
 const modelCatalog = ref<ModelCatalog>({routes: [], inputs: []})
 const modelDialogOpen = ref(false)
 // 2026/11/05：检测只绑定已保存的文件版本，修改后不沿用旧成功标记。
-interface Probe { revision: string; status: string; reason: string }
+interface Probe { revision: string; status: string; reason: string; elapsedMillis?: number; httpStatus?: number }
 const probes = reactive<Record<string, Probe>>({})
+// 2026/11/10：同一检测操作分别展示网关往返与模型完整生成耗时。
+const pings = reactive<Record<string, Probe>>({})
 const probing = ref('')
 const editingModelIndex = ref(0)
 const fieldErrors = reactive<Record<string, string>>({})
@@ -74,6 +76,7 @@ function modelType(adapter: string) { return modelCatalog.value.routes.find(rout
 function editModel(index: number) {
   editingModelIndex.value = index
   delete probes[modelValue(index, 'id')]
+  delete pings[modelValue(index, 'id')]
   modelDialogOpen.value = true
 }
 
@@ -82,18 +85,27 @@ async function probeModel(id: string) {
   if (!view.value || dirty.value || probing.value) return
   const revision = view.value.revision
   probing.value = id
+  delete probes[id]
+  delete pings[id]
   try {
-    const result = await request<Probe>(`model-configurations/${encodeURIComponent(id)}/probe?revision=${encodeURIComponent(revision)}`, {method: 'POST'})
-    if (view.value?.revision === revision) probes[id] = result
+    await Promise.all([runProbe(id, revision, 'ping', pings), runProbe(id, revision, 'probe', probes)])
+  } finally { probing.value = '' }
+}
+
+/** 2026/11/10：两个检测独立完成，迟到结果不越过原文件版本、插件代次或页面生命周期。 */
+async function runProbe(id: string, revision: string, kind: 'ping' | 'probe', results: Record<string, Probe>) {
+  try {
+    const result = await request<Probe>(`model-configurations/${encodeURIComponent(id)}/${kind}?revision=${encodeURIComponent(revision)}`, {method: 'POST'})
+    if (view.value?.revision === revision) results[id] = result
   } catch (failure) {
     if (failure instanceof PluginRequestSuperseded) return
-    if (view.value?.revision === revision) probes[id] = {revision, status: 'FAILED', reason: failure instanceof Error ? failure.message : '模型检测失败。'}
+    if (view.value?.revision === revision) results[id] = {revision, status: 'FAILED', reason: failure instanceof Error ? failure.message : '检测失败。'}
     if (failure instanceof ApiError && failure.status === 401) emit('expired')
-  } finally { probing.value = '' }
+  }
 }
 const configuredRoutes = computed(() => modelGroups.value.map(group => group.id))
 const modelStructuralLocked = computed(() => locked.value || !!structure.value || Object.entries(drafts).some(([path, value]) => path.startsWith('/models/') && value.action !== 'KEEP'))
-const basicModelFields = new Set(['id', 'adapter', 'model', 'api-key', 'base-url', 'api-path', 'max-tokens', 'context-window-tokens', 'context-input-ratio', 'image-input'])
+const basicModelFields = new Set(['id', 'adapter', 'model', 'api-key', 'base-url', 'api-path', 'max-tokens', 'context-window-tokens', 'context-input-ratio', 'image-input', 'timeout-seconds'])
 // 2026/11/05：连接配置置于路由和模型参数之前，其余字段继续沿用原始声明顺序。
 const modelFieldOrder: Record<string, number> = {adapter: 0, 'base-url': 1, 'api-path': 2, id: 3}
 const modelHelp: Record<string, string> = {
@@ -103,6 +115,7 @@ const modelHelp: Record<string, string> = {
   model: '供应商的具体模型名称。可使用适配器默认模型，也可填写兼容的自定义模型。',
   'api-key': '原密钥不会回显；替换时可手动输入，或选择环境变量并只填写变量名。',
   'max-tokens': '本路由每次模型调用的最大输出额度。业务模块直接使用此值，不另设隐含上限。',
+  'timeout-seconds': '本模型每次请求的等待上限，单位秒，范围 1–600。未填写沿用默认值（默认 60 秒）；整轮与交付总时限仍可能更早结束请求。',
   'context-window-tokens': '具体模型的真实上下文总容量，计入输入与输出；更换模型后请一并核对。',
   'context-input-ratio': '输入最多占上下文的比例，默认 0.8；同时仍为完整输出额度预留空间。',
   'base-url': '模型服务基础地址；显示原始声明或环境模板，不展开环境变量。',
@@ -197,7 +210,11 @@ async function confirm(message: string): Promise<boolean> {
 async function load(id: string) {
   const loaded = await request<View>(`file-configs/${encodeURIComponent(id)}`)
   // 2026/11/05：保存或外部编辑改变文件版本后，所有旧检测结果失效。
-  if (view.value?.revision !== loaded.revision) for (const id of Object.keys(probes)) delete probes[id]
+  // 2026/11/10：配置换代后清除两种检测，旧延迟不能用于新地址。
+  if (view.value?.revision !== loaded.revision) {
+    for (const id of Object.keys(probes)) delete probes[id]
+    for (const id of Object.keys(pings)) delete pings[id]
+  }
   if (!pluginEnabled(loaded.pluginId)) return
   view.value = loaded
   resetDrafts()
@@ -362,6 +379,7 @@ watch(pluginAvailability, () => {
     view.value = undefined; modelDialogOpen.value = false; pending.value = undefined; resetDrafts()
     receipt.value = undefined; notice.value = ''; error.value = ''; modelCatalog.value = {routes: [], inputs: []}
     for (const id of Object.keys(probes)) delete probes[id]
+    for (const id of Object.keys(pings)) delete pings[id]
   }
   void loadSections().catch(failure => {
     if (failure instanceof PluginRequestSuperseded) return
@@ -421,11 +439,23 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload)
         <!-- 2026/11/05：编辑与真实检测独立，卡片只显示当前文件版本的结果。 -->
         <div v-if="modelMode" class="model-config-grid"><article v-for="group in modelGroups" :key="group.index" class="model-summary-card">
           <button class="model-summary-open" :disabled="locked || !!probing" @click="editModel(group.index)"><div class="model-summary-heading"><ModelIcon :icon="modelType(group.adapter)?.icon" :name="modelType(group.adapter)?.name ?? group.adapter" /><strong>{{ group.id || '未命名路由' }}</strong><ElTag v-if="drafts['/default-model-id']?.text === group.id" size="small" type="success">默认</ElTag></div><p>{{ modelValue(group.index, 'model') || '尚未填写型号' }}</p><small class="muted">{{ modelType(group.adapter)?.name ?? group.adapter }} · 输出 {{ modelValue(group.index, 'max-tokens') }} token</small><small class="muted">上下文 {{ modelValue(group.index, 'context-window-tokens') }} token</small></button>
-          <div class="model-probe-actions"><ElTag :type="probes[group.id]?.status === 'SUCCESS' ? 'success' : probes[group.id]?.status === 'FAILED' ? 'danger' : 'info'">{{ probing === group.id ? '检测中' : probes[group.id]?.status === 'SUCCESS' ? '检测成功' : probes[group.id]?.status === 'FAILED' ? '检测失败' : '未检测' }}</ElTag><ElButton :disabled="locked || dirty || !!probing" :loading="probing === group.id" @click="probeModel(group.id)">检测模型</ElButton></div>
-          <p v-if="probes[group.id]?.status === 'FAILED'" class="small model-probe-error">{{ probes[group.id]?.reason }}</p></article></div>
+          <!-- 2026/11/10：一个按钮并行检查网关与生成，Ping 成功不能覆盖模型失败。 -->
+          <div class="model-probe-actions">
+            <ElTag :type="probes[group.id]?.status === 'SUCCESS' ? 'success' : probes[group.id]?.status === 'FAILED' ? 'danger' : 'info'">{{ probing === group.id && !probes[group.id] ? '模型检测中' : probes[group.id]?.status === 'SUCCESS' ? '模型检测成功' : probes[group.id]?.status === 'FAILED' ? '模型检测失败' : '未检测' }}</ElTag>
+            <ElButton :disabled="locked || dirty || !!probing" :loading="probing === group.id" @click="probeModel(group.id)">检测模型</ElButton>
+          </div>
+          <div v-if="pings[group.id] || probes[group.id] || probing === group.id" class="model-probe-results" aria-live="polite">
+            <p :class="{'model-probe-error': pings[group.id]?.status === 'FAILED'}">
+              <strong>网关 Ping：</strong>{{ pings[group.id]?.status === 'REACHABLE' ? `${pings[group.id]?.elapsedMillis} ms · HTTP ${pings[group.id]?.httpStatus}` : pings[group.id]?.status === 'FAILED' ? '未连通' : '检测中…' }}
+            </p>
+            <p v-if="probes[group.id]?.elapsedMillis !== undefined"><strong>模型耗时：</strong>{{ probes[group.id]?.elapsedMillis }} ms</p>
+            <p v-if="pings[group.id]" class="small muted">{{ pings[group.id]?.reason }}</p>
+            <p v-if="probes[group.id]" class="small" :class="probes[group.id]?.status === 'FAILED' ? 'model-probe-error' : 'muted'">{{ probes[group.id]?.reason }}</p>
+          </div>
+        </article></div>
         <ElDialog v-model="modelDialogOpen" title="编辑模型" width="min(760px, 95vw)" :close-on-click-modal="false"><ElAlert v-if="error" :title="error" type="error" :closable="false" /><p class="small muted">点击完成编辑将立即保存。YAML 会重新排版，原注释不保留；未修改的密钥和环境模板保留。保存成功后自动应用，新请求使用新配置。</p>
         <ElCard v-for="group in editingGroup ? [editingGroup] : []" :key="group.index" shadow="never" class="model-config-card"><div class="editor-heading"><h3>{{ modelType(group.adapter)?.name ?? (group.id || '未命名模型') }}</h3><ElButton type="danger" text :disabled="modelStructuralLocked" @click="remove({path: '/models', label: '模型', maximum: 64}, group.index)">删除模型</ElButton></div>
-          <p class="small muted">服务地址和接口路径可直接查看与修改；检测会发起一次真实模型请求。</p>
+          <p class="small muted">服务地址和接口路径可直接查看与修改；检测同时检查 HTTP Ping 延迟并发起一次真实模型请求。</p>
           <template v-for="field in modelFields(group.fields)" :key="field.path"><div v-if="field.path.endsWith('/model')" class="settings-field"><div><label>{{ field.label }}</label><p class="config-description">{{ displayField(field).description }}</p></div><ModelNamePicker :model-value="drafts[field.path]!.text" :names="modelType(group.adapter)?.models ?? []" :disabled="locked || fieldLocked(field.path)" :label="field.label" @update:model-value="value => editField(field, value)" @select="value => selectModel(group.index, value)" /></div><FileFieldEditor v-else :field="displayField(field)" :draft="drafts[field.path]!" :disabled="locked || fieldLocked(field.path)" :advanced="advanced" :inputs="modelCatalog.inputs" :choices="choices(field)" @action="value => drafts[field.path]!.action = value" @text="value => editField(field, value)" @error="value => fieldErrors[field.path] = value" /></template>
           <ElAlert v-for="message in Object.entries(fieldErrors).filter(([path, value]) => path.startsWith(`/models/${group.index}/`) && value).map(([, value]) => value)" :key="message" :title="message" type="error" :closable="false" />
         </ElCard>

@@ -148,6 +148,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <br>2026/11/07：在途调用目录的真实安全链允许管理员读取，匿名、写请求及任意子路径仍拒绝。
  * <br>2026/11/07：插件固定 HTTP 端点使用真实会话、CSRF 及资源桥，错误方法与未开放资源仍拒绝。
  * <br>2026/11/10：识图检测通过真实安全链与控制器，验证路由声明、参数绑定及下游权限拒绝。
+ * <br>2026/11/10：验证 HTTP Ping 的真实管理员与 CSRF 安全链。
  *
  * @author zExNocs
  * @date 2026/11/03
@@ -427,6 +428,12 @@ class WebConsoleSecurityTest {
             }
             // 2026/11/05：检测及删除同样不能绕过管理员会话与 CSRF。
             var probes = fixture.context.getBean(org.zexnocs.teanekoagent.llm.integration.web.ModelProbeService.class);
+            // 2026/11/10：无生成 Ping 同样使用真实会话与 CSRF 安全链。
+            var pings = fixture.context.getBean(org.zexnocs.teanekoagent.llm.integration.web.ModelPingService.class);
+            when(pings.ping(eq("deepseek"), eq("1"), any())).thenReturn(
+                    java.util.concurrent.CompletableFuture.completedStage(
+                            new org.zexnocs.teanekoagent.llm.integration.web.ModelPingService.Result(
+                                    "1", "REACHABLE", 25L, 401, "网关可达")));
             when(probes.probe(eq("deepseek"), eq("1"), any())).thenReturn(
                     java.util.concurrent.CompletableFuture.completedStage(
                             new org.zexnocs.teanekoagent.llm.integration.web.ModelProbeService.Result("1", "SUCCESS", "检测正常")));
@@ -435,6 +442,7 @@ class WebConsoleSecurityTest {
             String probePath = "/api/v1/model-configurations/deepseek/probe";
             String deletePath = "/api/v1/chat/rooms/room";
             for (var write : List.of(fixture.request(probePath, true).param("revision", "1"),
+                    fixture.request("/api/v1/model-configurations/deepseek/ping", true).param("revision", "1"),
                     delete(deletePath).servletPath(deletePath).secure(true).header("Host", "console.example")
                             .header("Origin", ORIGIN).param("revision", "1"))) {
                 fixture.mvc.perform(write).andExpect(status().isForbidden());
@@ -443,6 +451,29 @@ class WebConsoleSecurityTest {
                         .andExpect(request().asyncStarted()).andReturn();
                 fixture.mvc.perform(asyncDispatch(accepted)).andExpect(status().isOk());
             }
+        }
+    }
+
+    /**
+     * 2026/11/10：长模型检测不被 Servlet 默认等待提前终止，失败仍经过原安全错误映射。
+     * @throws Exception 当隔离 MVC 请求失败时
+     */
+    @Test
+    void modelProbeHasBoundedServletWaitAndPreservesSecurityErrors() throws Exception {
+        try (var fixture = new Fixture(directory)) {
+            var session = fixture.authenticate();
+            String csrf = fixture.mapper.readTree(fixture.csrf(session).getResponse().getContentAsString())
+                    .get("token").asString();
+            var probes = fixture.context.getBean(org.zexnocs.teanekoagent.llm.integration.web.ModelProbeService.class);
+            var pending = new java.util.concurrent.CompletableFuture<org.zexnocs.teanekoagent.llm.integration.web.ModelProbeService.Result>();
+            when(probes.probe(eq("deepseek"), eq("1"), any())).thenReturn(pending);
+            var request = fixture.mvc.perform(fixture.request("/api/v1/model-configurations/deepseek/probe", true)
+                            .session(session).header("X-CSRF-TOKEN", csrf).param("revision", "1"))
+                    .andExpect(request().asyncStarted()).andReturn();
+            assertEquals(java.time.Duration.ofMinutes(11).toMillis(), request.getRequest().getAsyncContext().getTimeout());
+            pending.completeExceptionally(new java.util.concurrent.CompletionException(
+                    new SecurityException("会话已失效。")));
+            fixture.mvc.perform(asyncDispatch(request)).andExpect(status().isForbidden());
         }
     }
 
@@ -759,6 +790,7 @@ class WebConsoleSecurityTest {
                 factory.registerSingleton("modelTemplates", modelTemplates);
                 // 2026/11/05：检测仍通过真实安全链，模型端口仅使用离线替身。
                 factory.registerSingleton("modelProbes", mock(org.zexnocs.teanekoagent.llm.integration.web.ModelProbeService.class));
+                factory.registerSingleton("modelPings", mock(org.zexnocs.teanekoagent.llm.integration.web.ModelPingService.class));
                 // 2026/11/04：真实目录控制器只读取无秘密元数据，夹具不加载模型或配置文件。
                 factory.registerSingleton("componentDirectory", mock(org.zexnocs.teanekoagent.component.AgentComponentRegistry.class));
                 factory.registerSingleton("toolDirectory", mock(org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolRegistry.class));

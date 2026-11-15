@@ -12,6 +12,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriBuilder;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
+import org.zexnocs.teanekocore.api_response.api.APIHeadResult;
 import org.zexnocs.teanekocore.api_response.api.APIRequestData;
 import org.zexnocs.teanekocore.api_response.api.APIRequestParam;
 import org.zexnocs.teanekocore.api_response.api.IAPIRequestData;
@@ -45,6 +46,7 @@ import java.util.function.Supplier;
  * APIResponseService 是一个用于处理 API 请求和响应的服务类。
  * 它使用 Spring WebClient 来发送 HTTP 请求，并使用 Reactor 来处理异步响应。
  * <br>2026/11/10：关闭传输层隐式重发，增加受同一取消和时限控制的 SSE 聚合入口。
+ * <br>2026/11/10：复用 HTTP 生命周期执行无凭据 HEAD，返回真实状态和延迟。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -85,8 +87,45 @@ public class APIResponseService implements IAPIResponseService {
      */
     static WebClient createClient(String url) {
         return WebClient.builder().baseUrl(url)
-                .clientConnector(new ReactorClientHttpConnector(HttpClient.create().disableRetry(true)))
+                .clientConnector(new ReactorClientHttpConnector(HttpClient.create().disableRetry(true).followRedirect(false)))
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE).build();
+    }
+
+    /**
+     * 2026/11/10：只探测配置地址，响应错误码不冒充连接失败，超时和取消释放实际订阅。
+     * @param uri 已授权且不包含秘密的 HTTP(S) 地址
+     * @param policy 本次探测时限和取消控制
+     * @return 无正文的实际 HTTP 状态与响应头耗时
+     * @throws IllegalArgumentException 当地址包含用户信息、查询、片段或不是 HTTP(S) 时
+     */
+    @Override
+    public TaskFuture<APIHeadResult> probeHead(URI uri, ExecutionPolicy policy) {
+        if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("连通性检测只接受无凭据、查询和片段的 HTTP(S) 配置地址。");
+        }
+        var completion = new CompletableFuture<APIHeadResult>();
+        var future = new TaskFuture<>(logger, "HTTP 连通性检测", completion);
+        Duration timeout;
+        try {
+            timeout = policy.effectiveTimeout(Duration.ofSeconds(10));
+        } catch (RuntimeException stopped) {
+            completion.completeExceptionally(stopped);
+            return future;
+        }
+        var execution = new APIRequestExecution<>(policy, timeout, timerScheduler, completion, true,
+                failure -> logger.error(APIRequestExecution.class.getName(), "连通性检测释放资源失败。", failure));
+        execution.subscribe(Mono.defer(() -> {
+            policy.checkActive();
+            long started = System.nanoTime();
+            return _getWebClient(uri.toString()).head().uri(uri).exchangeToMono(response -> {
+                var result = new APIHeadResult(response.statusCode().value(),
+                        Duration.ofNanos(System.nanoTime() - started).toMillis());
+                return response.releaseBody().thenReturn(result);
+            });
+        }), scheduler, ignored -> { });
+        return future;
     }
 
     /**

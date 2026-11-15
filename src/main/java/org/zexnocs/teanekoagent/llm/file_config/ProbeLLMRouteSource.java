@@ -10,6 +10,8 @@ import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ILLMModelOptions;
 import org.zexnocs.teanekoagent.llm.framework.route.ILLMRouteSource;
 import org.zexnocs.teanekoagent.llm.framework.route.LLMRouteSource;
 
+import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -19,13 +21,24 @@ import java.util.function.Supplier;
  * 检测拥有者必须在实际结束后释放路由；协议仍由原注册表发现。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  *
+ * <br>2026/11/10：按当前路由配置提供独立请求时限。
+ *
  * @author zExNocs
  * @date 2026/11/05
  * @since 4.8.2-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @LLMRouteSource(namespace = "probe")
 public final class ProbeLLMRouteSource implements ILLMRouteSource {
+    /**
+     * @param route 当前已固定版本的路由
+     * @return 配置的模型请求时限，省略时为空
+     */
+    @Override
+    public Optional<Duration> requestTimeout(String route) {
+        return entry(route).requestTimeout();
+    }
+
     private final ConcurrentHashMap<String, LLMModelFileConfigParameter> entries = new ConcurrentHashMap<>();
 
     /**

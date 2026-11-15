@@ -70,6 +70,7 @@ import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMCallLimits.T
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：分别记录逻辑结果与物理完成，供资源所有者等待调用排空。
  * <br>2026/11/10：预算检查从同一用量快照构建差值报告，不将并发读数误作配置上限。
+ * <br>2026/11/10：模型阶段采用路由独立时限，整轮控制继续约束剩余时间。
  *
  * @author zExNocs
  * @date 2026/10/29
@@ -207,7 +208,10 @@ public final class LLMInteractionExecution implements AutoCloseable {
             var observedInput = new AtomicReference<LLMRequestSnapshot>();
             var attempt = new AtomicInteger();
             toolRoundAvailable = false;
-            CompletionStage<ILLMResult> pendingStage = phase(settings.modelTimeout(), stage -> {
+            // 2026/11/10：创建阶段前解析路由时限，工具续轮同样遵守配置；整轮控制仍限制剩余时间。
+            var modelTimeout = models.requestTimeout(new LLMPrompt(sourceMessages, options, optionsPolicy))
+                    .orElse(settings.modelTimeout());
+            CompletionStage<ILLMResult> pendingStage = phase(modelTimeout, stage -> {
                 // 2026/11/06：适配一次协议输入后再估算，观察与发送使用同一消息集合。
                 boolean preview = remaining(MODEL_REQUESTS) > 1 && remaining(TOOL_ROUNDS) > 0
                         && remaining(TOOL_EXECUTIONS) > 0 && !tools.definitions().isEmpty();
@@ -266,7 +270,7 @@ public final class LLMInteractionExecution implements AutoCloseable {
                                 // 2026/11/06：观察失败不能阻止实际请求；汇总明确标为输入未取得。
                             }
                             var pending = Objects.requireNonNull(models.call(actualPrompt,
-                                    ExecutionPolicy.controlled(settings.modelTimeout(), stage)), "模型端口返回的任务不能为空。");
+                                    ExecutionPolicy.controlled(modelTimeout, stage)), "模型端口返回的任务不能为空。");
                             // 2026/11/10：保留真实结束链，外层阶段仍及时发布超时结果。
                             return pending.physicalCompletion().thenCompose(completed -> pending.asStage())
                                     .thenApply(result -> stage.whileActive(() -> {

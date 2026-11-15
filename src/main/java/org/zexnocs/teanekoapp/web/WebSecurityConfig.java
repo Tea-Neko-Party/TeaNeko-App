@@ -41,6 +41,7 @@ import java.util.Set;
  * <br>2026/11/07：向管理员开放既有在途管理调用只读入口，Core 任务查询不再被默认拒绝阻断。
  * <br>2026/11/07：插件管理固定路由接入原会话与防伪链，资源授权仍由本地白名单决定。
  * <br>2026/11/10：接入上层声明的管理员入口，宿主不维护插件业务路径清单。
+ * <br>2026/11/10：HTTP Ping 与模型检测共享管理员及 CSRF 校验。
  *
  * @author zExNocs
  * @date 2026/11/03
@@ -118,7 +119,9 @@ public class WebSecurityConfig {
                                 "/api/v1/chat/rooms/*/members", "/api/v1/chat/rooms/*/messages",
                                 "/api/v1/chat/rooms/*/media").hasRole("WEB_ADMIN")
                         // 2026/11/05：只开放明确的管理员模型检测与房间删除，保持 CSRF 校验。
-                        .requestMatchers(HttpMethod.POST, "/api/v1/model-configurations/*/probe").hasRole("WEB_ADMIN")
+                        // 2026/11/10：Ping 与模型生成检测使用同一管理员和 CSRF 边界。
+                        .requestMatchers(HttpMethod.POST, "/api/v1/model-configurations/*/probe",
+                                "/api/v1/model-configurations/*/ping").hasRole("WEB_ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/chat/rooms/*", "/api/v1/chat/rooms/*/media/*").hasRole("WEB_ADMIN")
                         // 2026/11/03：写路由仍经过原 CSRF、真实会话及事务内再次授权。
                         // 2026/11/03：实例级资源的进一步授权由原管理网关完成。

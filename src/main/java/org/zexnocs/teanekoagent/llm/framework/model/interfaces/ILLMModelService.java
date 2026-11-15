@@ -13,8 +13,10 @@ import org.zexnocs.teanekoagent.llm.framework.response.interfaces.ILLMResult;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 大语言模型服务接口。
@@ -25,13 +27,23 @@ import java.util.Map;
  * <br>2026/11/06：显式模型身份覆盖不清除 JSON 选项。
  * <br>2026/11/06：按原生能力去除重复结构提示，保持输入预检、观察与实际发送一致。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
+ * <br>2026/11/10：允许阶段创建前读取所选路由的本地请求时限。
  *
  * @author zExNocs
  * @date 2026/10/28
  * @since 4.4.0
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public interface ILLMModelService {
+    /**
+     * 解析本次路由的请求时限，不请求模型，不扩展宿主整体截止时间。
+     * @param prompt 本次固定路由及代次
+     * @return 显式路由时限，未配置时由调用方沿用自己的默认值
+     */
+    default Optional<Duration> requestTimeout(ILLMPrompt prompt) {
+        return Optional.empty();
+    }
+
     /**
      * 获取所有已注册的大语言模型适配器实例。
      *

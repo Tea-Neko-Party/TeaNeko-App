@@ -30,11 +30,12 @@ import java.util.concurrent.Semaphore;
  * 对已保存文件快照执行一次无工具模型检测；不应用配置，不记录密钥或模型响应正文。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：成功提示明确无工具短文本的检测边界，不承诺完整 Agent 兼容性。
+ * <br>2026/11/10：采用所选模型的独立请求时限，并记录完整检测耗时。
  *
  * @author zExNocs
  * @date 2026/11/05
  * @since 4.8.2-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public final class ModelProbeService {
@@ -65,6 +66,8 @@ public final class ModelProbeService {
      * @return 只含安全原因的检测结果，配置变化时拒绝旧结果
      */
     public CompletionStage<Result> probe(String id, String revision, Runnable guard) {
+        // 2026/11/10：完整检测计时包含读取配置与响应等待，不能冒充网络 Ping。
+        long started = System.nanoTime();
         guard.run();
         if (!slots.tryAcquire()) {
             return CompletableFuture.failedStage(new IllegalStateException("模型检测正在进行，请稍后重试。"));
@@ -78,8 +81,9 @@ public final class ModelProbeService {
             }).thenCompose(configuration -> {
                 guard.run();
                 var clock = Clock.systemUTC();
+                var timeout = configuration.requestTimeout().orElse(Duration.ofSeconds(60));
                 var control = ExecutionControl.withDeadline(new ResourceBudget(Map.of()),
-                        clock.instant().plusSeconds(60), clock, scheduler);
+                        clock.instant().plus(timeout), clock, scheduler);
                 String route = routes.register(configuration);
                 CompletionStage<Result> request;
                 try {
@@ -87,7 +91,7 @@ public final class ModelProbeService {
                             .contents(new LLMContentListBuilder().addText("这是连接检测，请只回复 OK，不要调用工具。").build()).build()),
                             LLMModelOptions.builder().provider(route).build());
                     request = control.guard(models.call(prompt,
-                                    ExecutionPolicy.controlled(Duration.ofSeconds(60), control)).asStage())
+                                    ExecutionPolicy.controlled(timeout, control)).asStage())
                             .thenApply(response -> inspectResponse(revision, response));
                 } catch (RuntimeException failure) {
                     request = CompletableFuture.failedStage(failure);
@@ -98,7 +102,9 @@ public final class ModelProbeService {
                 });
             }).exceptionally(failure -> new Result(revision, "FAILED", FailureDiagnostic.from(failure).description()))
                     // 返回前重新检查原授权及磁盘版本，不把旧配置成功投射到新配置。
-                    .thenCompose(result -> files.inspect("agent.models", revision, guard, (document, snapshot) -> result));
+                    .thenCompose(result -> files.inspect("agent.models", revision, guard, (document, snapshot) ->
+                            new Result(result.revision(), result.status(), result.reason(),
+                                    Duration.ofNanos(System.nanoTime() - started).toMillis())));
         } catch (RuntimeException failure) {
             slots.release();
             throw failure;
@@ -138,10 +144,21 @@ public final class ModelProbeService {
      * @param revision 被检测的磁盘版本
      * @param status SUCCESS 或 FAILED
      * @param reason 可公开的原因
+     * @param elapsedMillis 完整检测耗时，兼容内部尚未计时结果时为零
      * @author zExNocs
      * @date 2026/11/05
      * @since 4.8.2-l
-     * @version 4.8.2-l
+     * @version 4.9.1-l
      */
-    public record Result(String revision, String status, String reason) {}
+    public record Result(String revision, String status, String reason, long elapsedMillis) {
+        /**
+         * 2026/11/10：内部结果在最终授权复核后统一填入耗时。
+         * @param revision 保存版本
+         * @param status 检测状态
+         * @param reason 可公开原因
+         */
+        public Result(String revision, String status, String reason) {
+            this(revision, status, reason, 0);
+        }
+    }
 }

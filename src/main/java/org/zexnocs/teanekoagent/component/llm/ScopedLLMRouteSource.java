@@ -23,7 +23,9 @@ import org.zexnocs.teanekocore.database.easydata.core.EasyDataLock;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -33,6 +35,8 @@ import java.util.function.Supplier;
  * <br>2026/11/04：更新分层重构后的类型引用，保持原调用与生命周期行为。
  * <br>2026/11/10：公开可选择模型的字段契约及安全配置投影。
  *
+ * <br>2026/11/10：按当前路由配置提供独立请求时限。
+ *
  * @author zExNocs
  * @date 2026/11/04
  * @since 4.8.0-l
@@ -40,6 +44,15 @@ import java.util.function.Supplier;
  */
 @LLMRouteSource(namespace = "agent")
 public final class ScopedLLMRouteSource implements ILLMRouteSource {
+    /**
+     * @param route 当前已固定版本的路由
+     * @return 配置的模型请求时限，省略时为空
+     */
+    @Override
+    public Optional<Duration> requestTimeout(String route) {
+        return entry(route).requestTimeout();
+    }
+
     private final ConfigDataRegisterService registration;
     private final ObjectMapper mapper;
     private final TransactionTemplate transaction;

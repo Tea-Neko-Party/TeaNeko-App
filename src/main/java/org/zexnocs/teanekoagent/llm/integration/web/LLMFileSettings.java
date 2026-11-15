@@ -28,6 +28,7 @@ import java.util.Objects;
  * <br>2026/11/07：模型表单属于系统内置配置，只沿用文件授权，不依赖插件目录或业务插件启停。
  * <br>2026/11/07：表单随独立 LLM 子模块装配，不依赖 Agent 组件或配置类型。
  * <br>2026/11/10：为模型配置表单声明可选图片输入能力字段。
+ * <br>2026/11/10：在本地模型表单声明独立请求时限。
  *
  * @author zExNocs
  * @date 2026/11/03
@@ -56,6 +57,8 @@ public final class LLMFileSettings implements IFileSettingsAdapter {
                 // 2026/11/05：管理员可读原始地址与路径模板，只有真实凭据继续脱敏。
                 secret("/models/*/api-key", "API 密钥", "TEXT"), field("/models/*/base-url", "服务地址", "TEXT"),
                 field("/models/*/image-input", "允许图片输入", "BOOLEAN"),
+                // 2026/11/10：执行时限与其他本地模型设置共同校验、保存和应用。
+                field("/models/*/timeout-seconds", "单次请求时限（秒）", "NUMBER"),
                 field("/models/*/api-path", "接口路径", "TEXT"), field("/models/*/api", "旧接口路径别名", "TEXT"),
                 field("/models/*/thinking", "启用思考", "BOOLEAN"), field("/models/*/max-tokens", "最大输出 token", "NUMBER"),
                 // 2026/11/04：模型容量与默认输入比例和其他模型参数共同保存、应用。

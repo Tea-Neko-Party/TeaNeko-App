@@ -15,6 +15,8 @@ import org.zexnocs.teanekoagent.llm.framework.response.interfaces.ILLMResult;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekocore.plugin.PluginAccess;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
 import java.util.List;
@@ -23,14 +25,17 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -50,6 +55,8 @@ import static org.mockito.Mockito.when;
  * <br>2026/11/07：测试替身沿用模型接口的默认 JSON 能力，覆盖真实协议准备入口。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：验证视觉模型选择、配置隔离与资源结束边界。
+ * <br>2026/11/10：验证按路由解析时限及直接调用的较短边界。
+ * <br>2026/11/14：复现模型目录先初始化、归属守卫后注入时的调用失败。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -57,6 +64,57 @@ import static org.mockito.Mockito.when;
  * @version 4.9.1-l
  */
 class LLMModelServiceBoundaryTest {
+    /**
+     * 晚注入复用已发现模型完成归属登记，后续原生模型调用不再扫描。
+     * @throws Exception 当模型结果未在期限内完成时
+     */
+    @Test
+    void latePluginAccessInjectionKeepsDiscoveredModelsCallable() throws Exception {
+        clearInvocations(scanner);
+        service.installPluginAccess(new PluginAccess(new PluginRegistry(List.of())));
+        try {
+            var result = service.call(route, new LLMPrompt(List.of())).asStage().toCompletableFuture();
+            var response = mock(ILLMResult.class);
+            pending.complete(response);
+            assertSame(response, result.get(5, TimeUnit.SECONDS));
+            verify(model).call(any(ILLMPrompt.class));
+            verifyNoInteractions(scanner);
+        } finally {
+            pending.cancel(false);
+        }
+    }
+
+    /** 2026/11/10：同一协议的不同路由可独立限时，显式较短的调用策略仍优先。 */
+    @Test
+    void requestTimeoutIsPerRouteAndBoundsDirectCalls() {
+        var first = new org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfigParameter();
+        first.setId(route.id());
+        first.setTimeoutSeconds(90);
+        var second = new org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfigParameter();
+        second.setId("other-route");
+        second.setAdapter(route.id());
+        second.setTimeoutSeconds(12);
+        var config = new org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfig();
+        config.setModels(List.of(first, second));
+        when(files.getConfig()).thenReturn(config);
+        var prompt = new LLMPrompt(List.of(), LLMModelOptions.builder().provider(route.id()).build());
+        assertEquals(java.time.Duration.ofSeconds(90), service.requestTimeout(prompt).orElseThrow());
+        assertEquals(java.time.Duration.ofSeconds(12), service.requestTimeout(new LLMPrompt(List.of(),
+                LLMModelOptions.builder().provider("other-route").build())).orElseThrow());
+        when(model.call(any(ILLMPrompt.class), any(org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy.class)))
+                .thenReturn(new TaskFuture<>(mock(ILogger.class), "离线限时模型", pending));
+        service.call(prompt);
+        service.call(prompt, org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy.withTimeout(java.time.Duration.ofSeconds(7)));
+        var policies = org.mockito.ArgumentCaptor.forClass(org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy.class);
+        verify(model, org.mockito.Mockito.times(2)).call(any(ILLMPrompt.class), policies.capture());
+        assertEquals(List.of(java.time.Duration.ofSeconds(90), java.time.Duration.ofSeconds(7)),
+                policies.getAllValues().stream().map(org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy::timeout).toList());
+        first.setTimeoutSeconds(null);
+        assertTrue(service.requestTimeout(prompt).isEmpty());
+        first.setTimeoutSeconds(0);
+        assertThrows(LLMConfigurationException.class, () -> service.requestTimeout(prompt));
+    }
+
     /**
      * 2026/11/04：直接调用也按模型上下文拒绝超限输入，且不会修改配置输出上限。
      * 2026/11/05：显式确认必需结果的非空契约，避免直接解引用可空值。

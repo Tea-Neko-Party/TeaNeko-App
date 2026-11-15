@@ -5,6 +5,7 @@ package org.zexnocs.teanekoagent.llm.framework.model;
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 import org.springframework.stereotype.Service;
+import org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfigParameter;
 import org.zexnocs.teanekoagent.llm.file_config.interfaces.ILLMFileConfigService;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMOptionsPolicy;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
@@ -23,7 +24,9 @@ import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.reload.AbstractScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
+import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 大语言模型注册与调用服务。
@@ -43,6 +46,8 @@ import java.util.Map;
  * <br>2026/11/07：在模型目录发布前编译归属，请求时只读取已注册方法。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：模型预检使用包含图片声明的有效参数。
+ * <br>2026/11/10：同代次解析独立请求时限，直接调用也受该上限约束。
+ * <br>2026/11/14：归属守卫晚注入时补登记已发布的模型目录，不重新发现适配器。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -117,10 +122,15 @@ public class LLMModelService extends AbstractScanner implements ILLMModelService
 
     /**
      * 安装模型所属插件检查。
+     * <br>2026/11/14：与模型扫描互斥，已发布快照登记完成后才启用守卫。
      * @param access 插件归属入口
+     * @throws IllegalArgumentException 当已发现模型的插件归属非法时
      */
     @org.springframework.beans.factory.annotation.Autowired
-    public void installPluginAccess(org.zexnocs.teanekocore.plugin.PluginAccess access) { this.pluginAccess = access; }
+    public synchronized void installPluginAccess(org.zexnocs.teanekocore.plugin.PluginAccess access) {
+        modelMap.values().forEach(model -> access.register(model, MODEL_CALL));
+        this.pluginAccess = access;
+    }
 
     /**
      * 捕获模型 Bean 的插件版本，未声明归属的旧适配器保持原语义。
@@ -298,6 +308,40 @@ public class LLMModelService extends AbstractScanner implements ILLMModelService
     }
 
     /**
+     * 在当前配置版本内读取请求时限，不把执行配置混入供应商参数。
+     * @param prompt 当前固定输入及可选版本标记
+     * @return 显式路由时限，未配置时为空
+     */
+    @Override
+    public Optional<Duration> requestTimeout(ILLMPrompt prompt) {
+        var id = resolveModelId(prompt);
+        return fixed(id, () -> {
+            var options = prompt.getOptions();
+            if (options != null) {
+                if (routes != null) {
+                    routes.source(id.id()).verify(options);
+                } else if (fileEpoch != null) {
+                    fileEpoch.verify(options);
+                }
+            }
+            return configuredTimeout(id);
+        });
+    }
+
+    /**
+     * 从已固定版本的来源读取时间设置，内建无文件路由保留原阶段默认值。
+     * @param id 已解析路由
+     * @return 可选的本地请求时限
+     */
+    private Optional<Duration> configuredTimeout(LLMModelId id) {
+        if (routes != null) {
+            return routes.source(id.id()).requestTimeout(id.id());
+        }
+        return llmFileConfigService.getConfig().findModelConfig(id)
+                .flatMap(LLMModelFileConfigParameter::requestTimeout);
+    }
+
+    /**
      * 按显式策略准备参数并校验能力；已解析输入不再读取文件或适配器默认值。
      * @param modelId 可信路由
      * @param model 已注册模型适配器
@@ -391,7 +435,17 @@ public class LLMModelService extends AbstractScanner implements ILLMModelService
         var effective = new LLMPrompt(support.messages(prompt.getMessages(), options), nativeOptions, LLMOptionsPolicy.RESOLVED);
         // 2026/11/02：等待供应商实际完成后再复核，不把禁用解释为已经撤销远端请求。
         var token = pluginToken(model);
-        var result = execution == null ? model.call(effective) : model.call(effective, execution);
+        // 2026/11/10：独立路由上限只能收紧显式调用策略，已有整轮取消与截止时间继续传递。
+        var timeout = configuredTimeout(modelId);
+        var policy = execution;
+        if (timeout.isPresent()) {
+            var duration = timeout.orElseThrow();
+            if (execution != null && execution.timeout() != null && execution.timeout().compareTo(duration) < 0) {
+                duration = execution.timeout();
+            }
+            policy = new ExecutionPolicy(duration, execution == null ? null : execution.control());
+        }
+        var result = policy == null ? model.call(effective) : model.call(effective, policy);
         return result.thenApply(value -> {
             if (pluginAccess != null) { pluginAccess.check(token); }
             if (execution != null) { execution.checkActive(); }

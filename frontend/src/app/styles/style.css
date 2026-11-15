@@ -368,6 +368,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .model-summary-open { display: grid; gap: 8px; width: 100%; border: 0; padding: 0; background: transparent; color: inherit; text-align: left; }
 .model-probe-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px; }
 .model-probe-error { color: var(--el-color-danger); overflow-wrap: anywhere; margin-bottom: 0; }
+/* 2026/11/10：网关与模型耗时分行展示，窄屏允许按钮换行。 */
+.model-probe-actions { flex-wrap: wrap; }
+.model-probe-results { padding-top: 10px; overflow-wrap: anywhere; }
+.model-probe-results p { margin: 6px 0; }
 /* 2026/11/04：不同规则分组具有稳定底色，成员等级与客户端名称保留独立文字颜色。 */
 .command-title, .command-rules, .command-packages { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .command-title { justify-content: space-between; margin: 12px 0 18px; }

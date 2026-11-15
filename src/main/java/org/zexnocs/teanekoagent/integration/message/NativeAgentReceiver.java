@@ -7,7 +7,6 @@ package org.zexnocs.teanekoagent.integration.message;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
 import org.zexnocs.teanekoagent.runtime.trigger.AgentTriggerGate;
@@ -43,11 +42,12 @@ import java.util.stream.Collectors;
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  *
  * <br>2026/11/07：通过可选采集端口调用插件业务，纯模型入站不依赖记忆实现。
+ * <br>2026/11/10：由实际回复入口授予与交付一致的有界票据。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @EventListener
 public final class NativeAgentReceiver {
@@ -166,7 +166,8 @@ public final class NativeAgentReceiver {
             return history.thenCompose(collected -> {
             if (!collected.accepted()) { return CompletableFuture.completedFuture(false); }
             return replyToSelf(data, input).thenComposeAsync(reply -> {
-                var ticket = triggers.acquire(new AgentTriggerGate.Signal(NativeMessageSources.actor(data), AgentTriggerGate.Kind.MESSAGE,
+                // 2026/11/10：由实际回复入口按交付时限授予票据，长回复不再固定六十秒过期。
+                var ticket = gateway.acquire(new AgentTriggerGate.Signal(NativeMessageSources.actor(data), AgentTriggerGate.Kind.MESSAGE,
                         // 2026/11/02：群聊保留原提及/引用规则，私聊无需提及。
                         input.mention(), reply, input.named(), false, data.getMessageType() == TeaNekoMessageType.PRIVATE || data.getMessageType() == TeaNekoMessageType.PRIVATE_TEMP));
                 if (ticket.isEmpty()) { return proactive == null ? CompletableFuture.completedFuture(false) : proactive.offer(data, input.payload()); }

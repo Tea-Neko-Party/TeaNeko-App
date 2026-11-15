@@ -33,11 +33,12 @@ import java.util.function.Supplier;
  * <br>2026/11/04：校正 @since 为首次引入版本。
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：展开排队、实际完成和观察完成的回调边界。
+ * <br>2026/11/10：向入站准入提供当前交付时限，防止触发票据提前失效。
  *
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.6.2-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public final class ReplyCoordinator implements AutoCloseable {
     private final Executor executor;
@@ -56,6 +57,14 @@ public final class ReplyCoordinator implements AutoCloseable {
      */
     public ReplyCoordinator(Executor executor, ScheduledExecutorService scheduler, Clock clock, Supplier<? extends IAgentReplyQueueLimits> settings) {
         this.executor=executor; this.scheduler=scheduler; this.clock=clock; this.settings=settings;
+    }
+
+    /**
+     * 提供准入时的完整回复时限，不延长已创建的控制或绕过动态策略变更。
+     * @return 当前排队、生成与交付共同使用的时限
+     */
+    public Duration timeout() {
+        return Duration.ofSeconds(settings.get().timeoutSeconds());
     }
     /**
      * 从生成前占用顺序位置，物理顺序等待实际工作完成。

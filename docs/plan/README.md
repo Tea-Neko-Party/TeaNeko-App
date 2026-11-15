@@ -2,18 +2,20 @@
 
 进行中的实施计划放在本目录；完成其约定的实现与验收范围后，主计划及配套需求、规格和历史记录一并移入 old。归档只调整必要的定位链接，保留原始答复、进度证据及当时的验收结论。
 
-最新完成内容见 [v4.9.1-l 自主时限与模型传输](old/4.9.1-model-transport.md)，此前为[Gemini 原生代理适配](old/4.9.1-antigravity.md)、[结构化输出核对与纠错](old/4.9.1-json-correction.md)、[配置资源与图片处理边界](old/4.9.1-runtime-boundaries.md)、[表情包独立视觉模型](old/4.9.1-sticker-models.md)、[后台采集与记忆整理修复](old/4.9.1-background-fixes.md)及[插件控制台与模型同步](old/4.9.1-console-polish.md)。前版记录见 [LLM 日志与记忆输入整理](old/4.9.0-llm-observation.md)、[扩展声明与目录整理](old/4.9.0-extension-layout.md)及[模块化与插件化重构](old/4.9.0-plugin-refactor.md)。配置与升级见[发布说明](../changelog/4.9.1-l.md)。审查发现按版本维护在[审查索引](../review/README.md)；历史复核及尚未执行的实机验收不等同于当前代码待办。
+最新完成内容见 [v4.9.1-l 插件调用归属登记修复](old/4.9.1-plugin-ownership.md)，此前为[模型检测与请求时限](old/4.9.1-model-diagnostics.md)、[自主时限与模型传输](old/4.9.1-model-transport.md)、[Gemini 原生代理适配](old/4.9.1-antigravity.md)、[结构化输出核对与纠错](old/4.9.1-json-correction.md)、[配置资源与图片处理边界](old/4.9.1-runtime-boundaries.md)、[表情包独立视觉模型](old/4.9.1-sticker-models.md)、[后台采集与记忆整理修复](old/4.9.1-background-fixes.md)及[插件控制台与模型同步](old/4.9.1-console-polish.md)。前版记录见 [LLM 日志与记忆输入整理](old/4.9.0-llm-observation.md)、[扩展声明与目录整理](old/4.9.0-extension-layout.md)及[模块化与插件化重构](old/4.9.0-plugin-refactor.md)。配置与升级见[发布说明](../changelog/4.9.1-l.md)。审查发现按版本维护在[审查索引](../review/README.md)；历史复核及尚未执行的实机验收不等同于当前代码待办。
 
 生产边界沿用 [评估标准](../review/4.8.6-l/assessment-standard.md)。当前未执行的环境验收维护在 [4.9.1-l 后续环境验收](../review/4.9.1-l/next-steps.md)，前版条件性改进仍保留在原版本入口。
 
 ## 进行中
 
-当前无进行中的实现计划。最新完成[自主时限与模型传输](old/4.9.1-model-transport.md)，未执行的真实环境检查见上方环境验收入口。
+当前无进行中的实现计划。最新完成[插件调用归属登记修复](old/4.9.1-plugin-ownership.md)，此前为[模型检测与请求时限](old/4.9.1-model-diagnostics.md)。未执行的真实环境检查见上方环境验收入口。
 
 ## 已完成
 
 | 计划 | 完成范围 | 发布说明 |
 | --- | --- | --- |
+| [v4.9.1-l 插件调用归属登记修复](old/4.9.1-plugin-ownership.md) | 网页准备与模型晚注入登记、同类调用核对；50 项定向回归、JavaDoc 与实际产物核对，3/3 | [v4.9.1-l（待发布）](../changelog/4.9.1-l.md) |
+| [v4.9.1-l 模型检测与请求时限](old/4.9.1-model-diagnostics.md) | 同按钮 Ping 与模型耗时、路由独立时限、普通聊天票据对齐；定向回归、五组浏览器、JavaDoc 与实际产物核对，3/3 | [v4.9.1-l（待发布）](../changelog/4.9.1-l.md) |
 | [v4.9.1-l 自主时限与模型传输](old/4.9.1-model-transport.md) | 候选时限与票据、SSE 完整聚合、明确重试边界；202 项定向回归、JavaDoc 与实际产物核对，3/3 | [v4.9.1-l（待发布）](../changelog/4.9.1-l.md) |
 | [v4.9.1-l Gemini 原生代理适配](old/4.9.1-antigravity.md) | 原生图片/工具/签名与 Schema、实际配置和分组专用路径、合成对照；74 项定向回归、JavaDoc 与实际产物核对，3/3 | [v4.9.1-l（待发布）](../changelog/4.9.1-l.md) |
 | [v4.9.1-l 结构化输出核对与纠错](old/4.9.1-json-correction.md) | 严格请求合同、一次纠错与共享预算/时限、记忆水位保留；93 项定向回归、JavaDoc 与实际产物核对，3/3 | [v4.9.1-l（待发布）](../changelog/4.9.1-l.md) |

@@ -86,6 +86,7 @@ import static org.mockito.Mockito.when;
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：验证插件管理未授权及业务插件停用时系统模型配置仍可编辑，并保留文件白名单拒绝。
  * <br>2026/11/10：验证模型检测成功提示明确其短文本及无工具边界。
+ * <br>2026/11/10：验证保存版本 Ping、模型独立时限和过期结果拒绝。
  *
  * @author zExNocs
  * @date 2026/11/03
@@ -231,6 +232,54 @@ class FileSettingsIntegrationTest {
     }
 
     /**
+     * 2026/11/10：Ping 使用已保存地址而非运行缓存，旧文件版本与失效会话不返回迟到结果。
+     * @throws Exception 当文件夹具创建失败时
+     */
+    @Test
+    void pingsSavedGatewayWithVersionAndSessionGuards() throws Exception {
+        var fixture = new Fixture(root);
+        var view = result(fixture.service.read("agent.models", () -> {}));
+        var saved = result(fixture.service.save("agent.models", new FileSettings.Change(UUID.randomUUID(), view.revision(),
+                List.of(new FileSettings.Edit("/models/0/base-url", "SET", mapper.valueToTree("https://saved.test/base")))), () -> {}));
+        var directory = mock(org.zexnocs.teanekoagent.llm.file_config.form.LLMConfigurationDirectory.class);
+        when(directory.describe()).thenReturn(new org.zexnocs.teanekoagent.llm.file_config.form.LLMConfigurationDirectory.Catalog(
+                List.of(new org.zexnocs.teanekoagent.llm.file_config.form.LLMConfigurationDirectory.Route("deepseek", "测试", "测试",
+                        Map.of("base-url", "https://default.test"), List.of(), Map.of(), "")), List.of()));
+        var api = mock(org.zexnocs.teanekocore.api_response.interfaces.IAPIResponseService.class);
+        var response = new java.util.concurrent.CompletableFuture<org.zexnocs.teanekocore.api_response.api.APIHeadResult>();
+        when(api.probeHead(any(), any())).thenAnswer(call -> {
+            assertEquals(java.net.URI.create("https://saved.test/base"), call.getArgument(0));
+            assertEquals(java.time.Duration.ofSeconds(10), call.getArgument(1,
+                    org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy.class).timeout());
+            return org.zexnocs.teanekocore.actuator.task.TaskFuture.fromStage(mock(ILogger.class), "离线 Ping", response);
+        });
+        var pings = new org.zexnocs.teanekoagent.llm.integration.web.ModelPingService(fixture.service, directory, api);
+        var pending = pings.ping("deepseek", saved.diskRevision(), () -> {});
+        response.complete(new org.zexnocs.teanekocore.api_response.api.APIHeadResult(401, 25));
+        var ping = result(pending);
+        assertEquals("REACHABLE", ping.status());
+        assertEquals(25L, ping.elapsedMillis());
+        assertEquals(401, ping.httpStatus());
+        assertFalse(mapper.writeValueAsString(ping).contains("first-key"));
+        assertFalse(mapper.writeValueAsString(ping).contains("saved.test"));
+        assertThrows(RuntimeException.class, () -> result(pings.ping("deepseek", view.revision(), () -> {})));
+        verify(api, times(1)).probeHead(any(), any());
+
+        // 2026/11/10：已发起的网络响应不能跨越配置换代发布。
+        var delayed = new java.util.concurrent.CompletableFuture<org.zexnocs.teanekocore.api_response.api.APIHeadResult>();
+        org.mockito.Mockito.doReturn(org.zexnocs.teanekocore.actuator.task.TaskFuture.fromStage(
+                mock(ILogger.class), "迟到 Ping", delayed)).when(api).probeHead(any(), any());
+        var stale = pings.ping("deepseek", saved.diskRevision(), () -> {});
+        result(fixture.service.save("agent.models", new FileSettings.Change(UUID.randomUUID(), saved.diskRevision(),
+                List.of(new FileSettings.Edit("/models/0/base-url", "SET", mapper.valueToTree("https://changed.test")))), () -> {}));
+        delayed.complete(new org.zexnocs.teanekocore.api_response.api.APIHeadResult(200, 30));
+        assertThrows(RuntimeException.class, () -> result(stale));
+        assertThrows(SecurityException.class, () -> pings.ping("deepseek", saved.diskRevision(), () -> {
+            throw new SecurityException("会话已失效。");
+        }));
+    }
+
+    /**
      * 2026/11/05：检测读取保存版本而非旧运行缓存，失败不泄露正文，结束后释放临时凭据路由。
      * <br>2026/11/10：成功结果须说明短文本检测范围，不能被误解为工具与完整聊天验收。
      * @throws Exception 当文件夹具创建失败时
@@ -242,6 +291,7 @@ class FileSettingsIntegrationTest {
         var saved = result(fixture.service.save("agent.models", new FileSettings.Change(UUID.randomUUID(), view.revision(),
                 List.of(new FileSettings.Edit("/models/0/api-key", "REPLACE_SECRET", mapper.valueToTree("new-key")),
                         new FileSettings.Edit("/models/0/base-url", "SET", mapper.valueToTree("https://example.test")),
+                        new FileSettings.Edit("/models/0/timeout-seconds", "SET", mapper.valueToTree(120)),
                         new FileSettings.Edit("/models/0/api-path", "SET", mapper.valueToTree("/chat/completions")))), () -> {}));
         var visible = result(fixture.service.read("agent.models", () -> {}));
         assertTrue(mapper.writeValueAsString(visible).contains("https://example.test"));
@@ -256,6 +306,9 @@ class FileSettingsIntegrationTest {
             String route = java.util.Objects.requireNonNull(prompt.getOptions()).findProvider().orElseThrow();
             recorded.set(route);
             assertEquals("new-key", routes.credentials(route).apiKey());
+            // 2026/11/10：检测使用保存版本的独立时限，不继续被原六十秒控制截断。
+            assertEquals(java.time.Duration.ofSeconds(120), call.getArgument(1,
+                    org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy.class).timeout());
             return org.zexnocs.teanekocore.actuator.task.TaskFuture.fromStage(mock(ILogger.class), "离线检测", response);
         });
         try (var scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
@@ -285,6 +338,7 @@ class FileSettingsIntegrationTest {
                             java.util.concurrent.CompletableFuture.completedStage(success)));
             var tested = result(probes.probe("deepseek", saved.diskRevision(), () -> {}));
             assertEquals("SUCCESS", tested.status());
+            assertTrue(tested.elapsedMillis() >= 0);
             assertTrue(tested.reason().contains("无工具短文本"));
             assertTrue(tested.reason().contains("尚未验证"));
             success.setChoices(List.of());

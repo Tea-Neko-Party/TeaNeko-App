@@ -13,11 +13,16 @@ import org.zexnocs.teanekocore.plugin.PluginOwned;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.StableDigest;
 import tools.jackson.databind.JsonNode;
+
+import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * 全局私有视觉模型的版本化来源，凭据仅在同步请求构造边界读取。
  * <br>2026/11/10：插件停用或配置发布立即使旧路由失效，不缓存秘密。
+ *
+ * <br>2026/11/10：按当前路由配置提供独立请求时限。
  *
  * @author zExNocs
  * @date 2026/11/10
@@ -27,6 +32,15 @@ import java.util.function.Supplier;
 @LLMRouteSource(namespace = "sticker-global")
 @PluginOwned("agent.expression")
 public final class StickerFallbackRouteSource implements ILLMRouteSource {
+    /**
+     * @param route 当前已固定版本的路由
+     * @return 配置的模型请求时限，省略时为空
+     */
+    @Override
+    public Optional<Duration> requestTimeout(String route) {
+        return entry(route).requestTimeout();
+    }
+
     private final IFileConfigService files;
     private final StickerModelConfiguration configuration;
     private final PluginRegistry plugins;

@@ -2,6 +2,8 @@
 
 实现与隔离验收已完成，尚未发布或部署。需要后续实机操作时先读[环境验收入口](next-steps.md)，本文件记录已完成证据，不把历史建议作为当前待办。
 
+最新交付为[插件调用归属登记修复](plugin-ownership.md)，修复网页房间准备与模型守卫晚注入遗漏。下方历史产物校验值以该记录中的新 JAR 为准。此前的[模型检测与请求时限](model-diagnostics.md)包含实际 Gemini 短请求对照、HTTP Ping、路由独立时限及普通聊天票据修正。
+
 最新实现与实际 JAR 校验见[自主时限与模型传输](model-transport.md)，此前见[Gemini 原生代理适配](antigravity.md)、[结构化输出与有限纠错](json-correction.md)、[配置资源与图片处理边界](runtime-boundaries.md)、[输入校验诊断与用量提醒](input-diagnostics.md)及[识图检测入口与按钮间距](sticker-probe-fix.md)，功能实现见[表情包独立视觉模型验收](sticker-models.md)及[后台采集与记忆整理验收](background-fixes.md)。以下保留先前控制台交付时的验证和产物摘要，其 JAR 校验值不代表后续重新打包的产物。
 
 ## 已完成行为

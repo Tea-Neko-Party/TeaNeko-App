@@ -71,6 +71,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionResult.Status.BUDGET_EXCEEDED;
 import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionResult.Status.CANCELLED;
@@ -99,6 +100,7 @@ import static org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionR
  * <br>2026/11/06：验证多次模型往返的单次汇总、真实输入和外层观察归属。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：验证视觉模型选择、配置隔离与资源结束边界。
+ * <br>2026/11/10：排队超时允许本地时限查询，仍禁止远端模型请求。
  *
  * @author zExNocs
  * @date 2026/10/28
@@ -714,7 +716,9 @@ class LLMInteractionServiceTest {
             assertEquals(0, result.modelAttempts());
             assertTrue(result.attempts().isEmpty());
             runtime.runAll();
-            verifyNoInteractions(models);
+            // 2026/11/10：排队前只读取本地路由时限，仍禁止模型生成与其他端口调用。
+            verify(models).requestTimeout(any());
+            verifyNoMoreInteractions(models);
             assertEquals(1, runtime.pendingTimers());
         }
     }

@@ -40,6 +40,8 @@ tea-neko:
 
 次数和时限不进入 Prompt metadata。每轮交互设置在开始时固定，不随热更新改变。输出 token 上限取所选模型 options；可选总预算必须完整预留输出额度，不足则拒绝，不自动收紧输出。
 
+模型路由可通过本地配置的 `timeout-seconds` 覆盖单次模型阶段默认值。`ILLMModelService.requestTimeout(prompt)` 在创建阶段前从当前配置来源读取，阶段仍受整轮剩余时间约束；工具阶段时限不变。直接模型调用同样受路由时限限制，已有显式调用策略更短时采用较短值。来源可经 `ILLMRouteSource.requestTimeout(route)` 扩展，未声明时为空；不扫描、不拼接不同配置代次，也不将执行字段发送给模型。页面及各层时限说明见[模型配置](../../../../../../../../../docs/development/web-console-models.md#每个模型的请求时限)。
+
 生产装配应借用项目已有的异步业务执行器和 ScheduledExecutorService，本模块不创建线程池。业务执行器不得在提交线程中内联运行可能阻塞的操作。父预算必须预先声明 `MODEL_REQUESTS`、`TOOL_ROUNDS`、`TOOL_EXECUTIONS`；缺失维度明确失败。独立请求通过 `limits.newBudget()` 声明总量，同请求的新交互只能继承父预算。每个交互另外维护局部限额，不能凭更高的局部配置扩张宿主额度。
 
 ## 可选总 token 预算
