@@ -71,7 +71,7 @@ METHODS.put(bean.getClass(), specs);
 
 - [自动注册表:157](../../../src/main/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolRegistry.java#L157) 使用已知 `provider.type()` 的重载，不经过这个代理类取键路径。
 - 受影响的是文档支持的独立宿主及显式 Feature 的 `prepare(bean)+select(bean,...)` 路径；当前内置具体类/CGLIB 组合不能代表所有 JDK 代理扩展均安全。
-- 现有 [代理测试:123](../../../src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L123) 显式使用 CGLIB，未覆盖不同目标共享 JDK 代理类的情况。
+- 现有 [代理测试:123](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L123) 显式使用 CGLIB，未覆盖不同目标共享 JDK 代理类的情况。
 
 修改建议：初始化时产生绑定声明类型与实际 Bean 的不可混用句柄，或在宿主注册目录中以 Bean 名称/身份读取规格。运行期只读已编译目录，继续通过 Spring 代理调用并复核权限，不恢复消息路径的类型/注解发现。增加同接口多代理、初始化顺序互换、不同 client/requires 和实际方法调用的隔离测试。
 
@@ -150,7 +150,7 @@ METHODS.put(bean.getClass(), specs);
 
 #### 实现验收清单（待执行）
 
-复用 [LongTermMemoryIntegrationTest:260](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java#L260) 的真实事务夹具及[生成器测试:323](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java#L323)。既有用例已检查伪造主体和引用被拒，但不能代替下列诊断与恢复验收。
+复用 [LongTermMemoryIntegrationTest:260](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java#L260) 的真实事务夹具及[生成器测试:323](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java#L323)。既有用例已检查伪造主体和引用被拒，但不能代替下列诊断与恢复验收。
 
 - [ ] 正确作者、逐字引用和片段范围可以提交，长期条目、索引和 through 同事务生效；覆盖事实及人格观察路径。
 - [ ] 原话改写、主体错配、同批错误片段分别返回对应原因；不只断言抛出了某个异常。
@@ -181,7 +181,7 @@ METHODS.put(bean.getClass(), specs);
 | F10／无插件目录的空事件配置失败 | [StickerEvents:83](../../../src/main/java/org/zexnocs/teanekoplugin/agent/expression/sticker/StickerEvents.java#L83) 空 names 直接返回空集合 | 原问题可关闭；有总线、无目录、空名单用例已补 |
 | F11／每轮发现类声明 | 类 requires、方法/参数和代理调用目录改为初始化编译，未初始化明确拒绝 | 原高频发现已修；因 G02 代理隔离回归，整项待收尾 |
 
-关键补丁测试入口：[LongTermMemoryIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java)、[PersonalityIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/PersonalityIntegrationTest.java)、[MediaReplyIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/MediaReplyIntegrationTest.java)、[AgentComponentReliabilityTest](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/AgentComponentReliabilityTest.java)、[AgentPromptIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/runtime/prompt/AgentPromptIntegrationTest.java)、[LLMModelServiceRegistrationTest](../../../src/test/java/org/zexnocs/teanekoagent/llm/framework/model/LLMModelServiceRegistrationTest.java)。它们属于补丁已有资产，本轮没有修改这些文件。
+关键补丁测试入口：[LongTermMemoryIntegrationTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/LongTermMemoryIntegrationTest.java)、[PersonalityIntegrationTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/PersonalityIntegrationTest.java)、[MediaReplyIntegrationTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/MediaReplyIntegrationTest.java)、[AgentComponentReliabilityTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/AgentComponentReliabilityTest.java)、[AgentPromptIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/runtime/prompt/AgentPromptIntegrationTest.java)、[LLMModelServiceRegistrationTest](../../../src/test/java/org/zexnocs/teanekoagent/llm/framework/model/LLMModelServiceRegistrationTest.java)。它们属于补丁已有资产，本轮没有修改这些文件。
 
 ## 四、R01–R04 边界复评
 
@@ -192,7 +192,7 @@ METHODS.put(bean.getClass(), specs);
 | R03／原生表情依赖图库事务 | NativeFaceService 不依赖图库存储，expression 只用原生表情不再借图库 WRITE 事务 | 原生部分可关闭；sticker 的选图、冷却、预约和读占用仍锁整行目录并完整编码，吞吐未测。保留原子仲裁，按测得竞争再决定拆分 |
 | R04／异常回执误记送达 | [NativeScheduleAdapter:119](../../../src/main/java/org/zexnocs/teanekoplugin/agent/automation/schedule/adapter/NativeScheduleAdapter.java#L119) 使用 AgentReplySender.confirm，要求有效消息 ID | 原问题可关闭；缺消息 ID 的测试确认进入 INDETERMINATE、不自动重发；真实平台回执仍属实机验收 |
 
-调度证据见 [AgentScheduleIntegrationTest:156](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/AgentScheduleIntegrationTest.java#L156) 及发现失败恢复用例；回执证据见 [NativeScheduleIntegrationTest:176](../../../src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/NativeScheduleIntegrationTest.java#L176)。实机事项继续使用[部署验收清单](../../development/agent-deployment.md#实机验收清单)，不改写历史计划的原始验收记录。
+调度证据见 [AgentScheduleIntegrationTest:156](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/AgentScheduleIntegrationTest.java#L156) 及发现失败恢复用例；回执证据见 [NativeScheduleIntegrationTest:176](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/memory/namespace/NativeScheduleIntegrationTest.java#L176)。实机事项继续使用[部署验收清单](../../development/agent-deployment.md#实机验收清单)，不改写历史计划的原始验收记录。
 
 ## 五、组件作用及架构评价更新
 

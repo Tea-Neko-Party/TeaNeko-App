@@ -109,7 +109,7 @@ public class HelloCommand {
 | `boolean/Boolean` | 使用 `Boolean.parseBoolean`。 |
 | `enum` | 使用 `Enum.valueOf`，大小写需匹配枚举常量。 |
 | `List<T>` | 尝试消费多个参数，`T` 支持上述基础转换；无泛型时按 `String` 处理。 |
-| `CommandData<T>` | 直接注入当前命令数据，并校验泛型原始数据类型。 |
+| `CommandData<T>` | 直接注入当前命令数据。声明父类型可接收其子类型，声明具体消息类型则仅接受该类型及其子类型。 |
 
 # 六. 注意事项
 

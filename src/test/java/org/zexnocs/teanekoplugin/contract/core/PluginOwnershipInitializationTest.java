@@ -120,7 +120,7 @@ class PluginOwnershipInitializationTest {
 
     /** @return 独立启用且不创建业务资源的插件目录 */
     private PluginRegistry registry() {
-        return new PluginRegistry(List.of(() -> new PluginDescriptor("test.ownership", "1", 1, Set.of())));
+        return PluginRegistries.enabled(List.of(new PluginDescriptor("test.ownership", "1", 1, Set.of())));
     }
 
     /**

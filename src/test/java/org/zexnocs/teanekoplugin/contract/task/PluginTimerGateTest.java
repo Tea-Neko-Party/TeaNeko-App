@@ -1,14 +1,18 @@
 package org.zexnocs.teanekoplugin.contract.task;
 
-// 2026/11/07：插件归属夹具遵循与生产一致的业务包边界。
-import org.zexnocs.teanekocore.actuator.task.*;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.zexnocs.teanekocore.actuator.runtime.RuntimeMonitor;
 import org.zexnocs.teanekocore.actuator.runtime.RuntimeSettings;
+import org.zexnocs.teanekocore.actuator.task.EmptyTaskResult;
+import org.zexnocs.teanekocore.actuator.task.TaskConfig;
+import org.zexnocs.teanekocore.actuator.task.TaskExecuteService;
+import org.zexnocs.teanekocore.actuator.task.TaskPluginBindings;
+import org.zexnocs.teanekocore.actuator.task.TaskRetryService;
+import org.zexnocs.teanekocore.actuator.task.TaskService;
+import org.zexnocs.teanekocore.actuator.task.TaskStageChain;
+import org.zexnocs.teanekocore.actuator.task.TaskStageScanner;
 import org.zexnocs.teanekocore.actuator.task.api.ITaskStage;
-import org.zexnocs.teanekocore.actuator.task.interfaces.ITask;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskExecuteService;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.actuator.timer.FixedRateTimer;
@@ -17,10 +21,11 @@ import org.zexnocs.teanekocore.actuator.timer.TimerService;
 import org.zexnocs.teanekocore.actuator.timer.TimerTaskConfig;
 import org.zexnocs.teanekocore.cache.interfaces.ICacheService;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
+import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginOwned;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -36,10 +41,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+// 2026/11/07：插件归属夹具遵循与生产一致的业务包边界。
 
 /**
  * 真实定时注册、执行和外部完成的插件代次回归。
@@ -139,7 +151,7 @@ class PluginTimerGateTest {
             var id = UUID.randomUUID();
             var future = fixture.tasks.subscribeWithFuture(id, config, Void.class);
             assertThrows(ExecutionException.class, () -> future.asStage().toCompletableFuture().get(3, TimeUnit.SECONDS));
-            fixture.submitted.get().getExecutingFuture().get(3, TimeUnit.SECONDS);
+            fixture.workers.submit(() -> {}).get(3, TimeUnit.SECONDS);
             var drained = fixture.plugins.drain("test.timer").toCompletableFuture();
             try {
                 assertFalse(future.physicalCompletion().toCompletableFuture().isDone());
@@ -203,7 +215,7 @@ class PluginTimerGateTest {
             CompletableFuture<Void> drain;
             try {
                 entered.get(3, TimeUnit.SECONDS);
-                fixture.submitted.get().getExecutingFuture().get(3, TimeUnit.SECONDS);
+                fixture.workers.submit(() -> {}).get(3, TimeUnit.SECONDS);
                 fixture.plugins.setEnabled("test.timer", false);
                 drain = fixture.plugins.drain("test.timer").toCompletableFuture();
                 assertFalse(drain.isDone());
@@ -217,7 +229,7 @@ class PluginTimerGateTest {
 
     /** @return 只包含测试插件的真实注册表。 */
     private static PluginRegistry registry() {
-        return new PluginRegistry(List.of(() -> new PluginDescriptor("test.timer", "4.9.0-l", 1, Set.of())));
+        return PluginRegistries.enabled(List.of(new PluginDescriptor("test.timer", "4.9.0-l", 1, Set.of())));
     }
 
     /**
@@ -291,7 +303,6 @@ class PluginTimerGateTest {
         final TaskPluginBindings bindings = new TaskPluginBindings(plugins);
         final ExecutorService workers = Executors.newSingleThreadExecutor();
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-        final AtomicReference<ITask<?>> submitted = new AtomicReference<>();
         final TaskService tasks;
 
         /** 装配真实任务服务，只替换循环依赖桥接及无关缓存维护。 */
@@ -305,7 +316,6 @@ class PluginTimerGateTest {
             // 2026/11/07：通过正式阶段门禁验证配置创建时冻结的插件归属。
             actual.installPluginAccess(new PluginAccess(plugins));
             doAnswer(call -> {
-                submitted.set(call.getArgument(0));
                 actual.__executeTask(call.getArgument(0));
                 return null;
             }).when(executor).__executeTask(any());

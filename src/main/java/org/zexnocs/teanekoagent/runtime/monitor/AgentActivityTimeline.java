@@ -19,11 +19,12 @@ import java.util.*;
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  *
  * <br>2026/11/06：通过运行域接口输出安全观察节点，日志调用移出时间线锁。
+ * <br>2026/11/21：结束活动时同时接收本轮报告与可选执行结果。
  *
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.7.0-l
- * @version 4.8.5-l
+ * @version 4.9.1-l
  */
 @Service
 public final class AgentActivityTimeline {
@@ -54,13 +55,6 @@ public final class AgentActivityTimeline {
      */
     public void mark(AgentRunRequest request, String stage, String state) {
         append(request.requestId(), request.actor().scope(), request.activity().name(), stage, state, Map.of());
-    }
-
-    /**
-     * @param report 已完成的脱敏模型报告
-     */
-    public void finish(AgentTurnReport report) {
-        finish(report, null);
     }
 
     /**

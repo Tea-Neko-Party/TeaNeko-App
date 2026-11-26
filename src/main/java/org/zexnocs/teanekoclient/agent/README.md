@@ -10,7 +10,7 @@ v4.8.0-l 将原 Agent 内部的 Client、Sender、Response 整体迁至 `org.zex
 | AgentMemoryWriteSender | 当前用户的真实原文消息 | AgentMemoryWriteResponse：STORED、DUPLICATE 或明确失败/重放状态及可用记录 ID |
 | AgentPersonalityCorrectionSender | 真实 OWNER/DEBUG 消息、允许的表达字段 | AgentPersonalityCorrectionResponse：提交状态及是否新增 |
 
-每类 Sender 有可选父 ExecutionControl 重载，父控制由原宿主拥有。直接服务 `AgentOperations.conversation(source, parent)`、`memory(source, parent)`、`correction(source, field, parent)` 返回 CompletionStage；与 Sender 复用同一业务，不另建模型循环。独立对话从原邮箱取得本地配置预算；派生对话共用父预算与取消。组件/响应不保存控制或平台资源。
+扩展操作和发送数据共用 `AgentOperationProtocol`，声明响应类型、失败状态和成功判定。现有三个 Sender 仍使用原协议名与响应 DTO。每类 Sender 有可选父 ExecutionControl 重载，父控制由原宿主拥有。直接服务 `AgentOperations.conversation(source, parent)`、`memory(source, parent)`、`correction(source, field, parent)` 返回 CompletionStage；与 Sender 复用同一业务，不另建模型循环。独立对话从原邮箱取得本地配置预算；派生对话共用父预算与取消。组件/响应不保存控制或平台资源。
 
 对话使用当前原生图文，不允许调用方填写其他用户、scope 或不受保护的会话 ID；同 client/scope/实例沿用原共享邮箱。工具身份租约保留到原结果复核结束。公开响应只含正式输出，供应商透明状态、工具参数及 Prompt 不序列化。图片能力仍由实际模型声明。调用方若自行发送返回内容，必须继续复核当前权限/引用与原平台状态；需要完整托管发送时使用现有显式聊天或自动入口。
 

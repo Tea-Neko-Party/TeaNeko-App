@@ -6,15 +6,16 @@ import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
 import org.zexnocs.teanekoclient.onebot.data.response.params.OnebotMessageSendResponseData;
 import org.zexnocs.teanekoclient.onebot.data.send.ISendParamsData;
 import org.zexnocs.teanekoclient.onebot.data.send.OnebotSendData;
-import org.zexnocs.teanekocore.actuator.task.TaskResult;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 
 /**
  * 发送 onebot message 事件
+ * <br>2026/11/21：兼容旧取消入口，交付前取消不再产生成功回执。
  *
  * @author zExNocs
  * @date 2026/03/14
  * @since 4.3.2
+ * @version 4.9.1-l
  */
 @Getter
 public class OnebotMessageSentEvent<S extends ISendParamsData<OnebotMessageSendResponseData>>
@@ -40,13 +41,13 @@ public class OnebotMessageSentEvent<S extends ISendParamsData<OnebotMessageSendR
     }
 
     /**
-     * 安全地设置事件被取消
+     * 沿用旧的调用签名，发送阶段会按实际未交付结束任务。
      *
-     * @param taskService 用于取消事件监听。
+     * @param taskService 旧接口接收的任务服务
+     * @deprecated 在发送监听器中直接调用 {@link #cancelBeforeSend()}。
      */
+    @Deprecated
     public void safeSetCancelled(ITaskService taskService) {
-        setCancelled(true);
-        // 使用一个假的 result 完成
-        taskService.complete(getTaskKey(), new TaskResult<>(true ,null));
+        cancelBeforeSend();
     }
 }

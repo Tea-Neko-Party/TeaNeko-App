@@ -6,7 +6,8 @@ import PluginLabel from '../../shared/plugins/PluginLabel.vue'
 import RefreshButton from '../../shared/components/RefreshButton.vue'
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {ElAlert, ElButton, ElCard, ElEmpty, ElInput, ElMessageBox, ElOption, ElSelect, ElTag} from 'element-plus'
-import {ApiError, request} from '../../shared/api/client'
+import {request} from '../../shared/api/client'
+import {usePageAction} from '../../shared/lifecycle/page-action'
 import DetailPanel from '../../shared/components/DetailPanel.vue'
 import ConsoleIcon from '../../shared/components/ConsoleIcon.vue'
 import {usePageDraft} from '../../shared/lifecycle/page-guards'
@@ -27,9 +28,10 @@ const availableClients = computed(() => (view.value?.clients ?? []).filter(clien
 const matchingClients = computed(() => availableClients.value.filter(client => !owner.value || client.pluginId === owner.value))
 const action = ref('SET')
 const value = ref('')
+let revealEpoch = 0
+let revealing = ''
 const revealed = ref<Record<string, string>>({})
-const busy = ref(false)
-const error = ref('')
+const {busy, error, run} = usePageAction(() => emit('expired'), '机器令牌操作未完成。')
 const notice = ref('')
 const receipt = ref<Receipt>()
 const pending = ref<Pending>()
@@ -61,20 +63,6 @@ function rememberOperation(id: string) {
   }
 }
 
-async function run(work: () => Promise<void>) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    await work()
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '机器令牌操作未完成。'
-    if (failure instanceof ApiError && failure.status === 401) emit('expired')
-  } finally {
-    busy.value = false
-  }
-}
-
 async function load() {
   view.value = await request<View>('client-tokens')
   revealed.value = {}
@@ -87,8 +75,12 @@ function edit(client: Client) {
 }
 
 async function reveal(client: string) {
+  if (busy.value) return
+  const current = revealEpoch
+  revealing = client
   await run(async () => {
     const result = await request<{revision: string; value: string}>(`client-tokens/${encodeURIComponent(client)}/reveal`, {method: 'POST'})
+    if (!props.active || current !== revealEpoch) return
     if (view.value?.revision !== result.revision) {
       notice.value = '磁盘版本已变化，请重新读取后查看。'
       return
@@ -96,6 +88,7 @@ async function reveal(client: string) {
     if (!availableClients.value.some(item => item.client === client)) return
     revealed.value[client] = result.value
   })
+  revealing = ''
 }
 
 async function copy(client: string) {
@@ -176,15 +169,18 @@ async function discard() {
 }
 
 // 2026/11/04：离开客户端页即收起已显示的秘密，编辑草稿仍只保留在组件内存。
-watch(() => props.active, active => { if (!active) revealed.value = {} })
+watch(() => props.active, active => {
+  if (!active) { revealEpoch++; revealed.value = {} }
+}, {flush: 'sync'})
 // 2026/11/07：撤销插件资格同时移除秘密、编辑器与该客户端的待确认操作。
 watch(pluginAvailability, () => {
   const allowed = new Set(availableClients.value.map(item => item.client))
+  if (revealing && !allowed.has(revealing)) revealEpoch++
   revealed.value = Object.fromEntries(Object.entries(revealed.value).filter(([client]) => allowed.has(client)))
   if (editing.value && !allowed.has(editing.value)) { editing.value = ''; value.value = '' }
   const client = pending.value?.path.match(/^client-tokens\/([^/]+)\/actions\/save$/)?.[1]
   if (client && !allowed.has(decodeURIComponent(client))) { pending.value = undefined; receipt.value = undefined; rememberOperation('') }
-})
+}, {flush: 'sync'})
 function beforeUnload(event: BeforeUnloadEvent) {
   if (editing.value || pending.value) {
     event.preventDefault()

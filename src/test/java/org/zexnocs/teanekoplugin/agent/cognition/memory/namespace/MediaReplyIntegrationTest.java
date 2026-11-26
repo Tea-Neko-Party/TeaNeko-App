@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.zexnocs.teanekoagent.component.AgentComponents;
+import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolContext;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
 import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
@@ -59,6 +60,7 @@ import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.EasyDataDeliveryStore;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.history.AgentDeliveryService;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionCompileSystem;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionComponent;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionDelivery;
@@ -98,6 +100,7 @@ import org.zexnocs.teanekoplugin.agent.expression.sticker.Stickers;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.WeightedStickerAdmission;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.file_config.AgentStickerFileConfig;
 import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import org.zexnocs.teanekoplugin.onebot.common.agent.OnebotExpressionClient;
 
 import javax.imageio.ImageIO;
@@ -324,7 +327,7 @@ class MediaReplyIntegrationTest{
                     .findFirst().orElseThrow();
             assertTrue(fragment.text().contains("\"categories\":[]"));
             assertTrue(fragment.text().contains("收藏不等于发送"));
-            assertFalse(h.service.canList(request, input));
+            assertFalse(h.canList(request, input));
             AgentComponentFixtures.set(h.scope, "expression", "expressionEnabled", false);
             assertTrue(h.service.fragments(request, control).toCompletableFuture().join().isEmpty());
         }
@@ -495,19 +498,19 @@ class MediaReplyIntegrationTest{
             h.seed(8);
             var request = h.request("目录检查");
             var input = h.input(request, control);
-            assertTrue(h.service.canList(request, input));
+            assertTrue(h.canList(request, input));
             var changed = input.fragments().stream().map(fragment -> fragment.name().equals(StickerReplyService.FRAGMENT)
                     ? new AgentPromptFragment(fragment.name(), fragment.text().replace("\"happy\"", "\"angry\""),
                     fragment.expiresAt(), fragment.transientToolResults()) : fragment).toList();
             var tampered = new AgentPromptInput(request.messages(), changed, 0);
-            var failure = assertThrows(StickerReplyException.class, () -> h.service.canList(request, tampered));
+            var failure = assertThrows(StickerReplyException.class, () -> h.canList(request, tampered));
             assertTrue(failure.failureReason().contains("并非图库为空"));
             var recheck = assertThrows(CompletionException.class,
                     () -> h.service.verify(request, tampered, control).toCompletableFuture().join());
             assertInstanceOf(StickerReplyException.class, recheck.getCause());
             AgentComponentFixtures.set(h.scope, "sticker", "stickerReplyEnabled", false);
-            assertThrows(StickerReplyException.class, () -> h.service.canList(request, input));
-            assertFalse(h.service.canList(request, h.input(request, control)));
+            assertThrows(StickerReplyException.class, () -> h.canList(request, input));
+            assertFalse(h.canList(request, h.input(request, control)));
         }
     }
 
@@ -605,15 +608,11 @@ class MediaReplyIntegrationTest{
                 when(plugins.capture(anyString())).thenAnswer(ignored -> pluginToken.get());
                 when(plugins.isEnabled(anyString())).thenReturn(true);
                 // 2026/11/08：签名替身仍发布真实安装目录，配置读取不会把全部业务视为未安装。
-                when(plugins.list()).thenReturn(new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(
-                        org.zexnocs.teanekocore.plugin.PluginDeclarationScanner.declaration(
-                                org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin.class)::descriptor)).list());
+                when(plugins.list()).thenReturn(PluginRegistries.enabled(ExpressionPlugin.class).list());
                 beans.registerSingleton("plugins", plugins);
             } else {
                 // 2026/11/07：普通序列化夹具也保留真实插件归属门禁。
-                beans.registerSingleton("plugins", new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(
-                        () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                        () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("agent.expression", "4.9.0-l", 1, Set.of()))));
+                beans.registerSingleton("plugins", PluginRegistries.enabled(ExpressionPlugin.class));
             }
             beans.registerSingleton("coreTimers", mock(org.zexnocs.teanekocore.actuator.timer.interfaces.ITimerService.class));
             // 2026/11/05：素材策略使用已发布客户端目录，独立测试提供该依赖而不启动平台连接。
@@ -645,9 +644,7 @@ class MediaReplyIntegrationTest{
          */
         AgentPluginRuntime host() {
             var beans = context.getBeanFactory();
-            var plugins = new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(
-                    () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                    () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("agent.expression", "4.9.0-l", 1, Set.of())));
+            var plugins = PluginRegistries.enabled(ExpressionPlugin.class);
             var features = List.<org.zexnocs.teanekoagent.plugin.IAgentFeature>of(
                     new org.zexnocs.teanekoagent.component.AgentComponentFeature("teaneko.agent", "llm",
                             new org.zexnocs.teanekoagent.component.llm.LLMComponent(mock(org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser.class))),
@@ -694,6 +691,11 @@ class MediaReplyIntegrationTest{
             e.setAnalysisVersion(settings.analysisVersion());
             catalog.change(settings,s->{s.setStorageIdentity(identity);s.getEntries().put(e.getHash(),e);s.setRevision(s.getRevision()+1);return true;}).toCompletableFuture().join();return e;
         }
+        boolean canList(AgentRunRequest request, AgentPromptInput input) {
+            var definition = new AgentDefinition("图库", new LLMModelOptionsSnapshot(null), Set.of(AgentActivity.TOOL));
+            return tools.available(new TeaNekoAgentToolContext(definition, request, null, input, null, null));
+        }
+
         /** @return 实际目录副本 */
         Stickers.State state(){return catalog.change(gallery.snapshot(),s->s).toCompletableFuture().join();}
         /**
@@ -739,7 +741,10 @@ class MediaReplyIntegrationTest{
             h.send(request,plan).toCompletableFuture().join();assertEquals(3,h.client.getSentMessages().size());var image=h.client.getSentMessages().get(1).getMessages();assertEquals(2,image.size());assertEquals(1,image.stream().filter(c->c.getContentPart() instanceof IReplyTeaNekoContentPart).count());assertTrue(image.stream().anyMatch(c->c.getContentPart() instanceof IImageTeaNekoContentPart p&&p.getUrl().startsWith("base64://")));
             assertEquals(1,h.client.getSentMessages().get(2).getMessages().size());assertEquals("face",h.client.getSentMessages().get(2).getMessages().getFirst().getType());assertEquals(1,h.state().getEntries().get(sticker.getHash()).getRobotShows());
             h.send(request,plan).toCompletableFuture().join();assertEquals(3,h.client.getSentMessages().size());assertEquals(1,h.state().getEntries().get(sticker.getHash()).getRobotShows());
-            var next=h.request("群甲");assertFalse(h.service.canList(next,h.input(next,control)));var other=h.request("群乙");assertTrue(h.service.canList(other,h.input(other,control)));
+            var next = h.request("群甲");
+            assertFalse(h.canList(next, h.input(next, control)));
+            var other = h.request("群乙");
+            assertTrue(h.canList(other, h.input(other, control)));
         }
     }
     /**

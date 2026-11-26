@@ -13,19 +13,19 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.actuator.task.EmptyTaskResult;
+import org.zexnocs.teanekocore.actuator.timer.TimerDisplay;
 import org.zexnocs.teanekocore.actuator.timer.interfaces.ITimerService;
+import org.zexnocs.teanekocore.logger.FailureDiagnostic;
+import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
-import org.zexnocs.teanekoplugin.support.PluginTaskScope;
+import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
 import org.zexnocs.teanekoplugin.agent.cognition.personality.StyleObservationService;
 import org.zexnocs.teanekoplugin.agent.cognition.personality.StyleObservations;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
-import org.zexnocs.teanekocore.actuator.timer.TimerDisplay;
-import org.zexnocs.teanekocore.logger.FailureDiagnostic;
-import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.utils.StableDigest;
+import org.zexnocs.teanekoplugin.support.PluginTaskScope;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -63,11 +63,12 @@ import java.util.function.Supplier;
  * <br>2026/11/06：按有效新证据聚合长期提取，保留版本幂等、租约和事务校验。
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：后台任务支持重复热启停，停止等待本代实际工作收尾。
+ * <br>2026/11/21：维护调用直接返回本次排空的完成阶段。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.6.1-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 // 2026/11/04：展示声明不改变原任务调度和生命周期。
 // 2026/11/04：补充任务用途、执行边界与网页控制说明。
@@ -176,13 +177,6 @@ public final class LayeredMemoryProcessor implements AutoCloseable, IPluginLifec
         this.store = store; this.compressor = compressor; this.references = references; this.settings = settings; this.policies = policies; this.executor = executor;
         this.scheduler = scheduler; this.clock = clock; this.logger = logger;
         this.longStore = longStore; this.consolidator = consolidator; this.learning = learning; this.observations = observations;
-    }
-    /**
-     * 在既有调度设施中恢复有界工作，不因上一批等待模型而启动重复任务。
-     * 2026/11/06：扫描完成处统一保存退避和报告，定时入口不重复记录同一异常。
-     */
-    public void tick() {
-        drain();
     }
     /**
      * 执行一次有界扫描，可供显式宿主或测试等待真实完成。

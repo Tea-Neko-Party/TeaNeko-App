@@ -11,8 +11,8 @@ import org.zexnocs.teanekocore.framework.description.Description;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
 import java.util.Map;
@@ -56,7 +56,7 @@ class CommandCatalogTest {
         when(beans.getBeansWithAnnotation(Command.class)).thenReturn(Map.of("example",
                 new IndependentPair<>(Example.class.getAnnotation(Command.class), bean)));
         doReturn(Example.class).when(beans).getBeanClass(bean);
-        var plugins = new PluginAccess(new PluginRegistry(List.of()));
+        var plugins = new PluginAccess(PluginRegistries.enabled());
         var scanner = new CommandScanner(mock(ILogger.class), beans);
         scanner.installPlugins(plugins);
         scanner.init();

@@ -7,14 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.zexnocs.teanekoapp.message.api.ITeaNekoContent;
 import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
-import org.zexnocs.teanekoapp.message.content.NodeTeaNekoContentPart;
-import org.zexnocs.teanekoapp.message.content.TextTeaNekoContentPart;
-import org.zexnocs.teanekoapp.response.api.IMessageSendResponseData;
-import org.zexnocs.teanekoapp.sender.MessageSendFailedException;
-import org.zexnocs.teanekoapp.sender.MessageSendStages;
-import org.zexnocs.teanekoapp.sender.api.sender_box.IForwardMessageSenderBuilder;
 import org.zexnocs.teanekoapp.sender.interfaces.ISenderService;
 import org.zexnocs.teanekoclient.onebot.core.OnebotClient;
 import org.zexnocs.teanekoclient.onebot.core.OnebotIdService;
@@ -25,22 +18,22 @@ import org.zexnocs.teanekoclient.onebot.event.sent.OnebotMessageSentEvent;
 import org.zexnocs.teanekoclient.onebot.sender.AbstractOnebotSender;
 import org.zexnocs.teanekoclient.onebot.utils.OnebotMessageFailSendHandler;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
-import org.zexnocs.teanekocore.actuator.task.TaskStages;
+import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskResult;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CompletionStage;
 
 /**
  * 群转发消息发送器
  *
+ * <br>2026/11/21：转发节点和分段完成由群聊与私聊共用。
+ *
  * @author zExNocs
  * @date 2026/10/28
  * @since 4.0.0
- * @version 4.5.0-l
+ * @version 4.9.1-l
  */
 @Component("Onebot-GroupForwardMessageSender")
 public class GroupForwardMessageSender extends AbstractOnebotSender<GroupForwardMessageSendParamsData, OnebotMessageSendResponseData> {
@@ -106,10 +99,10 @@ public class GroupForwardMessageSender extends AbstractOnebotSender<GroupForward
      * @author zExNocs
      * @date 2026/10/28
      * @since 4.0.12
-     * @version 4.5.0-l
+     * @version 4.9.1-l
      */
     @Accessors(chain = true)
-    public class GroupForwardMessageBuilder implements IForwardMessageSenderBuilder {
+    public class GroupForwardMessageBuilder extends OnebotForwardMessageBuilder {
         /// 发送区域
         private final String token;
 
@@ -119,9 +112,6 @@ public class GroupForwardMessageSender extends AbstractOnebotSender<GroupForward
 
         /// 用户 id
         private final long groupId;
-
-        /// 消息列表
-        private final List<OnebotContent> messageList = new ArrayList<>();
 
         /// 外显
         @Setter
@@ -196,54 +186,20 @@ public class GroupForwardMessageSender extends AbstractOnebotSender<GroupForward
             return String.valueOf(onebotIdService.getBotId());
         }
 
-        /**
-         * 发送转发信息 with future
-         *
-         * @return 发送结果的 future
-         */
         @Override
-        public TaskFuture<IMessageSendResponseData> sendWithFuture() {
-            return sendPart(List.copyOf(messageList), sendOptions());
-        }
-
-        /**
-         * 单次调用的配置快照；异步分段不再读取构造器的可变字段。
-         *
-         * <br>2026/11/04：校正 @since 为首次引入版本。
-         *
-         * @param prompt 经过宿主装配的消息与本次模型选项
-         * @param source 待处理的来源数据
-         * @param summary 转发消息摘要
-         * @param delay 提交任务前的延迟
-         * @param retryCount 允许的重试次数
-         * @param retryInterval 两次重试之间的等待时长
-         * @param recordFailed 是否记录任务失败
-         * @author zExNocs
-         * @date 2026/10/28
-         * @since 4.5.0-l
-         * @version 4.5.0-l
-         */
-        private record SendOptions(String prompt, String source, String summary,
-                                   Duration delay, int retryCount, Duration retryInterval,
-                                   boolean recordFailed) {}
-
-        /**
-         * 复制本次分段发送使用的任务参数，后续构建器修改不会改变已启动链路。
-         *
-         * @return 满足本方法约束的 {@code SendOptions} 结果
-         */
-        private SendOptions sendOptions() {
+        SendOptions sendOptions() {
             return new SendOptions(prompt, source, summary, delay, retryCount, retryInterval, recordFailed);
         }
 
         /**
-         * 用固定内容与配置发送一个分段，校验真实回执后才允许继续下一段。
+         * 用固定内容与配置创建目标平台的发送任务。
          *
          * @param messages 保持原始顺序的统一消息列表
-         * @param options 本次有效模型选项
+         * @param options 本次冻结的转发配置
          * @return 承载实际任务完成信号及结果的 TaskFuture；本入口不阻塞等待
          */
-        private TaskFuture<IMessageSendResponseData> sendPart(List<OnebotContent> messages, SendOptions options) {
+        @Override
+        TaskFuture<ITaskResult<List<OnebotMessageSendResponseData>>> submit(List<OnebotContent> messages, SendOptions options) {
             var data = GroupForwardMessageSendParamsData.builder()
                     .groupId(groupId)
                     .messages(messages)
@@ -259,93 +215,7 @@ public class GroupForwardMessageSender extends AbstractOnebotSender<GroupForward
                 future = onebotMessageFailSendHandler.recordFailed(GroupForwardMessageSender.class.getSimpleName(),
                         messages, future);
             }
-            return future.thenApply(result -> {
-                var responses = TaskStages.requireSuccess(result, "Group forward message");
-                if (responses == null || responses.isEmpty() || responses.getFirst() == null) {
-                    throw new MessageSendFailedException();
-                }
-                return responses.getFirst();
-            });
-        }
-
-        /**
-         * 兼容原有不等待分段的调用；每段沿用 TaskFuture 的终端错误日志。
-         *
-         * @param partSize 每个分段包含的最大条目数
-         * @throws IllegalArgumentException 当参数格式、范围或声明的类型约束不满足时
-         */
-        @Override
-        public void sendByPart(int partSize) {
-            if (partSize <= 0) {
-                throw new IllegalArgumentException("partSize must be greater than 0");
-            }
-            var snapshot = List.copyOf(messageList);
-            var options = sendOptions();
-            for (int start = 0; start < snapshot.size();) {
-                int end = start + Math.min(partSize, snapshot.size() - start);
-                sendPart(List.copyOf(snapshot.subList(start, end)), options).finish();
-                start = end;
-            }
-        }
-
-        /**
-         * 冻结待发内容后串行发送分段，等待最后一段完成；失败立即停止剩余发送。
-         *
-         * @param partSize 每个分段包含的最大条目数
-         * @return 等待本次业务及其异步后续处理结束的阶段；正常完成不额外证明具体业务已被接受
-         */
-        @Override
-        public CompletionStage<Void> sendByPartAsync(int partSize) {
-            var options = sendOptions();
-            return MessageSendStages.sendByPart(messageList, partSize,
-                    part -> MessageSendStages.awaitResponse(sendPart(part, options)));
-        }
-
-        /**
-         * 添加一个简单的消息
-         *
-         * @param userId   用户 ID
-         * @param nickname 用户昵称
-         * @param message  消息内容
-         * @return 当前构建器，供调用方继续组合后提交
-         */
-        @Override
-        public IForwardMessageSenderBuilder addText(String userId, String nickname, String message) {
-            messageList.add(OnebotContent.builder()
-                    .type(NodeTeaNekoContentPart.TYPE)
-                    .contentPart(NodeTeaNekoContentPart.builder()
-                            .userId(userId)
-                            .nickname(nickname)
-                            .contents(List.of(OnebotContent.builder()
-                                    .type(TextTeaNekoContentPart.TYPE)
-                                    .contentPart(TextTeaNekoContentPart.builder()
-                                            .text(message)
-                                            .build())
-                                    .build()))
-                            .build())
-                    .build());
-            return this;
-        }
-
-        /**
-         * 添加一个消息
-         *
-         * @param userId      用户 ID
-         * @param nickname    用户昵称
-         * @param messageList 消息内容列表
-         * @return 当前构造器实例
-         */
-        @Override
-        public IForwardMessageSenderBuilder addList(String userId, String nickname, List<ITeaNekoContent> messageList) {
-            this.messageList.add(OnebotContent.builder()
-                    .type(NodeTeaNekoContentPart.TYPE)
-                    .contentPart(NodeTeaNekoContentPart.builder()
-                            .userId(userId)
-                            .nickname(nickname)
-                            .contents(List.copyOf(messageList))
-                            .build())
-                    .build());
-            return this;
+            return future;
         }
     }
 }

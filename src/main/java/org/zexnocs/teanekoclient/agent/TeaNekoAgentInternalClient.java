@@ -2,11 +2,14 @@ package org.zexnocs.teanekoclient.agent;
 
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.zexnocs.teanekoapp.client.api.IClient;
 import org.zexnocs.teanekoapp.sender.api.ISendData;
-import org.zexnocs.teanekoclient.agent.response.*;
+import org.zexnocs.teanekoclient.agent.response.AgentResponseData;
+import org.zexnocs.teanekoclient.agent.response.AgentResponseEvent;
 import org.zexnocs.teanekoclient.agent.sender.AgentSendData;
+import org.zexnocs.teanekoclient.agent.service.AgentOperationProtocol;
 import org.zexnocs.teanekoclient.agent.service.AgentOperations;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionStoppedException;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
@@ -17,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -26,11 +28,12 @@ import java.util.concurrent.CompletionStage;
 /**
  * 进程内异步客户端，只发布一个标准响应，不构造普通消息或提升用户权限。
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
+ * <br>2026/11/21：按操作协议确定发送数据与响应语义。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.4.1
- * @version 4.8.0-l
+ * @version 4.9.1-l
  */
 @Component
 public final class TeaNekoAgentInternalClient implements IClient {
@@ -40,7 +43,7 @@ public final class TeaNekoAgentInternalClient implements IClient {
     private final ObjectMapper mapper;
     /**
      * 借用原业务服务与事件/任务回执设施，不启动任何模型或外部连接。
-     * @param operations 三类明确业务
+     * @param operations 已注册的类型化业务
      * @param events 原事件总线
      * @param tasks 原任务回执
      * @param mapper DTO 映射器
@@ -57,20 +60,25 @@ public final class TeaNekoAgentInternalClient implements IClient {
     /**
      * 原 SentEvent 只负责启动，业务阶段结束后通过唯一响应完成原 TaskFuture。
      * @param data 已登记 echo 的结构化操作
-     * @throws UnsupportedOperationException 当操作不属于三类 Agent 数据时
+     * @throws UnsupportedOperationException 当操作不属于结构化 Agent 数据时
      */
     @Override public void send(ISendData<?> data) {
-        if (!(data instanceof AgentSendData<?> operation)) { throw new UnsupportedOperationException("内部 Agent 不支持此发送数据类型。"); }
-        CompletionStage<?> stage;
-        try {
-            stage = switch (operation.getKind()) {
-                case CONVERSATION -> operations.conversation(operation.getSource(), operation.getParent());
-                case MEMORY_WRITE -> operations.memory(operation.getSource(), operation.getParent());
-                case PERSONALITY_CORRECTION -> operations.correction(operation.getSource(), operation.getField(), operation.getParent());
-            };
-        } catch (RuntimeException failure) { stage = CompletableFuture.failedStage(failure); }
-        stage.whenComplete((result, failure) -> publish(operation, result, failure));
+        if (!(data instanceof AgentSendData<?> operation)) {
+            throw new UnsupportedOperationException("内部 Agent 不支持此发送数据类型。");
+        }
+        dispatch(operation, operation.getProtocol());
     }
+
+    private <R> void dispatch(AgentSendData<?> data, AgentOperationProtocol<R> protocol) {
+        CompletionStage<R> work;
+        try {
+            work = operations.execute(protocol, data.getSource(), data.getField(), data.getParent());
+        } catch (RuntimeException failure) {
+            work = CompletableFuture.failedStage(failure);
+        }
+        work.whenComplete((result, failure) -> publish(data, protocol, result, failure));
+    }
+
     /**
      * 仅解析内部响应，不接收或执行 JSON 操作请求。
      * @param message 响应 JSON
@@ -80,28 +88,21 @@ public final class TeaNekoAgentInternalClient implements IClient {
     /**
      * 显式返回业务终态，响应发布故障直接终止原关联任务，避免等待五分钟或补发副作用。
      * @param data 原结构化操作
+     * @param protocol 发送方的响应协议
      * @param result 实际业务 DTO
      * @param failure 可选内部异常，不能进入响应或日志
      */
-    private void publish(AgentSendData<?> data, Object result, Throwable failure) {
+    private <R> void publish(AgentSendData<?> data, AgentOperationProtocol<R> protocol,
+            @Nullable R result, @Nullable Throwable failure) {
         try {
-            boolean success = failure == null;
+            boolean success = failure == null && result != null && protocol.successful().test(result);
             if (failure != null) {
                 var cause = failure;
-                while (cause instanceof CompletionException && cause.getCause() != null) { cause = cause.getCause(); }
+                while (cause instanceof CompletionException && cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
                 var status = cause instanceof ExecutionStoppedException ? "STOPPED" : "FAILED";
-                result = switch (data.getKind()) {
-                    case CONVERSATION -> new AgentConversationResponse(null, status, List.of());
-                    case MEMORY_WRITE -> new AgentMemoryWriteResponse(status, null);
-                    case PERSONALITY_CORRECTION -> new AgentPersonalityCorrectionResponse(status, false);
-                };
-            } else {
-                success = switch (result) {
-                    case AgentConversationResponse value -> value.status().equals("SUCCESS");
-                    case AgentMemoryWriteResponse value -> Set.of("STORED", "DUPLICATE").contains(value.status());
-                    case AgentPersonalityCorrectionResponse value -> Set.of("STORED", "DUPLICATE").contains(value.status());
-                    default -> false;
-                };
+                result = protocol.statusResponse().apply(null, status);
             }
             Map<String, Object> body = mapper.convertValue(result, new TypeReference<>() {
             });

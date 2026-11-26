@@ -18,17 +18,23 @@ class VersionWorkflowTest {
     /** 校验普通/Agent 升级的数值及后缀互不继承，并保留版本文件其他内容。 */
     @Test
     fun versionChannelsRemainIndependent() {
-        val current = parseSemVer("4.4.1-l")
+        val project = ProjectBuilder.builder().withProjectDir(directory).build()
+        val file = File(directory, "version.properties")
+        fun readVersion(value: String): SemVer {
+            file.writeText("version=$value\n")
+            return VersionManager(project).currentVersion
+        }
+        val current = readVersion("4.4.1-l")
         assertEquals("4.5.0", current.next(false, true, false).toString())
         assertEquals("4.5.0-l", current.next(false, true, false, true).toString())
         assertEquals("5.0.0-l", current.next(true, false, false, true).toString())
         assertEquals("4.4.2-l", current.next(false, false, true, true).toString())
-        assertEquals("4.4.0-main", parseSemVer("4.4.0-main").toString())
-        assertThrows(IllegalArgumentException::class.java) { parseSemVer("-1.2.3") }
+        assertEquals("4.4.0-main", readVersion("4.4.0-main").toString())
+        assertThrows(IllegalArgumentException::class.java) { readVersion("-1.2.3") }
         assertThrows(IllegalArgumentException::class.java) { current.next(true, true, false) }
-        assertThrows(IllegalArgumentException::class.java) { parseSemVer("2147483647.0.0").next(true, false, false) }
-        val file = File(directory, "version.properties").apply { writeText("# 保留说明\nother=keep\nversion=4.4.1\n") }
-        val manager = VersionManager(ProjectBuilder.builder().withProjectDir(directory).build())
+        assertThrows(IllegalArgumentException::class.java) { readVersion("2147483647.0.0").next(true, false, false) }
+        file.writeText("# 保留说明\nother=keep\nversion=4.4.1\n")
+        val manager = VersionManager(project)
         manager.updateVersion(minorInc = true, agentVersion = true)
         assertEquals("# 保留说明\nother=keep\nversion=4.5.0-l\n", file.readText())
         assertEquals("4.5.0-l", manager.currentVersion.toString())
@@ -50,7 +56,7 @@ class VersionWorkflowTest {
         assertEquals(git.run("rev-parse", "HEAD").second, git.run("rev-parse", "v4.5.0-l^{}").second)
         assertEquals("tag", git.run("cat-file", "-t", "v4.5.0-l").second)
         assertEquals("v4.4.1", git.previousTag("4.5.0-l"))
-        assertFalse(git.createTag(parseSemVer("4.5.0-l")))
+        assertFalse(git.createTag(VersionManager(task.project).currentVersion))
     }
 
     /** 只读预览无副作用，标签冲突在任何版本或暂存区变动前被拒绝。 */

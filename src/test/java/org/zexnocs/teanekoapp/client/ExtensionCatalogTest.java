@@ -12,6 +12,7 @@ import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.Map;
 
@@ -44,19 +45,19 @@ class ExtensionCatalogTest {
         when(declaration.value()).thenReturn("test");
         var first = IndependentPair.of(declaration, mock(ITeaNekoClient.class));
         var second = IndependentPair.of(declaration, mock(ITeaNekoClient.class));
-        var scanner = new TeaNekoClientScanner(beans);
-        assertThrows(IllegalStateException.class, scanner::getHandlerMap);
+        var scanner = new TeaNekoClientScanner(beans, PluginRegistries.enabled());
+        assertThrows(IllegalStateException.class, scanner::getInstalledHandlerMap);
         when(beans.getBeansWithAnnotationAndInterface(TeaNekoClient.class, ITeaNekoClient.class))
             .thenReturn(Map.of("first", first));
         scanner.init();
-        var snapshot = scanner.getHandlerMap();
+        var snapshot = scanner.getInstalledHandlerMap();
         assertThrows(UnsupportedOperationException.class, snapshot::clear);
         when(beans.getBeansWithAnnotationAndInterface(TeaNekoClient.class, ITeaNekoClient.class))
             .thenReturn(Map.of("first", first, "second", second));
         var failure = assertThrows(IllegalArgumentException.class, scanner::reload);
         assertTrue(failure.getMessage().contains("first"));
         assertTrue(failure.getMessage().contains("second"));
-        assertSame(snapshot, scanner.getHandlerMap());
+        assertSame(snapshot, scanner.getInstalledHandlerMap());
         clearInvocations(beans);
         assertSame(first, scanner.getPair("test"));
         verifyNoInteractions(beans);

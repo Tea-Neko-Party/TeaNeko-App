@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 2026/11/07：按功能目录引用共享能力与页面契约。
 // 2026/11/06：外壳仅管理认证与布局，页面声明、业务跳转和草稿生命周期交给页面宿主。
-import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {ElAlert, ElConfigProvider, ElDrawer} from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import LoginView from '../features/auth/LoginView.vue'
@@ -54,6 +54,12 @@ const environment: PageEnvironment = {
   session, overview, platforms: availablePlatforms, busy, refresh, expired: clearSession, tokensApplied: machineTokensApplied, signOut,
 }
 
+async function mobilePluginMenu(open: boolean) {
+  pluginMenuOpen.value = open
+  await nextTick()
+  document.querySelector<HTMLElement>(open ? '#mobile-plugin-menu .return-navigation' : '.mobile-navigation [aria-controls="mobile-plugin-menu"]')?.focus()
+}
+
 async function navigate(key: ConsolePageKey) {
   if (await pages.value?.navigate(key)) {
     mobileOpen.value = false
@@ -62,6 +68,11 @@ async function navigate(key: ConsolePageKey) {
 }
 
 function clearSession() {
+  if (session.value) {
+    const url = new URL(location.href)
+    url.searchParams.delete('view')
+    history.replaceState(history.state, '', url)
+  }
   sessionEpoch.value++
   clearPluginCatalog()
   session.value = undefined
@@ -155,12 +166,12 @@ useActivePolling(() => !!session.value && !pluginCatalogPollingPaused.value,
       <aside v-if="pluginMenuOpen" id="desktop-plugin-menu" class="plugin-sidebar" aria-label="插件配置菜单">
         <PluginNavigation :page="pages?.current ?? initialPage" :disabled="pages?.changing" @select="navigate" @close="pluginMenuOpen = false" />
       </aside>
-      <ElDrawer v-model="mobileOpen" direction="ltr" :size="pluginMenuOpen ? 'min(540px, 96vw)' : '260px'" :with-header="false" title="控制台导航" class="navigation-drawer">
-        <div class="mobile-navigation" :class="{'has-plugin-menu': pluginMenuOpen}">
-          <ConsoleNavigation :page="pages?.current ?? initialPage" :version="overview?.version"
+      <ElDrawer v-model="mobileOpen" direction="ltr" :size="'min(320px, 90vw)'" :with-header="false" title="控制台导航" class="navigation-drawer">
+        <div class="mobile-navigation">
+          <ConsoleNavigation v-show="!pluginMenuOpen" :page="pages?.current ?? initialPage" :version="overview?.version"
             :environment="environment" :disabled="pages?.changing" :plugin-menu-open="pluginMenuOpen" submenu-id="mobile-plugin-menu"
-            @toggle-plugins="pluginMenuOpen = !pluginMenuOpen" @select="navigate" />
-          <PluginNavigation v-if="pluginMenuOpen" id="mobile-plugin-menu" :page="pages?.current ?? initialPage" :disabled="pages?.changing" @select="navigate" @close="pluginMenuOpen = false" />
+            @toggle-plugins="mobilePluginMenu(true)" @select="navigate" />
+          <PluginNavigation v-if="pluginMenuOpen" mobile id="mobile-plugin-menu" :page="pages?.current ?? initialPage" :disabled="pages?.changing" @select="navigate" @close="mobilePluginMenu(false)" />
         </div>
       </ElDrawer>
       <div class="workspace">

@@ -56,6 +56,8 @@ import static org.mockito.Mockito.*;
  */
 @Timeout(20)
 class MemoryRecallStoreTest {
+    private static final MemoryRecallQuery ALL = new MemoryRecallQuery(null, null, Set.of(), Set.of(), List.of(), null, null, true);
+
     private final Instant now = Instant.parse("2026-10-29T01:00:00Z");
     private final AgentScope scope = new AgentScope("客户端", "群");
     private final UUID subject = UUID.randomUUID();
@@ -117,7 +119,7 @@ class MemoryRecallStoreTest {
             var missing = assertInstanceOf(MemoryFactGenerationException.class, failure(fixture.recall.scan(MemoryNamespaceId.SHARED, 0, 1000)));
             assertTrue(missing.missingNamespace()); verify(fixture.repository, never()).scanData(anyString(), anyString(), anyString(), any(), any());
             assertTrue(assertInstanceOf(MemoryFactGenerationException.class, failure(service(fixture).recall(
-                    new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null)))).missingNamespace());
+                    new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null)))).missingNamespace());
         }
     }
 
@@ -165,7 +167,7 @@ class MemoryRecallStoreTest {
         try (var fixture = new NamespaceDatabaseFixture()) {
             prepare(fixture, 201); fixture.seedFactRow("agent.fact.v1", "record:default:g:0", new UUID(0, 201).toString(), "{秘密损坏正文}");
             assertFalse(fixture.recall.scan(MemoryNamespaceId.SHARED, 0, 100).toCompletableFuture().join().complete());
-            var error = assertInstanceOf(MemoryRecallException.class, failure(service(fixture).recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null))));
+            var error = assertInstanceOf(MemoryRecallException.class, failure(service(fixture).recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null))));
             assertEquals(MemoryRecallException.Reason.UNAVAILABLE, error.reason()); assertNull(error.getCause()); assertFalse(error.getMessage().contains("秘密"));
         }
     }

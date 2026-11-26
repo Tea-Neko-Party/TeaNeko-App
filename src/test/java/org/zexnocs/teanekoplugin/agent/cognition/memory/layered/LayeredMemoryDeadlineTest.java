@@ -92,7 +92,7 @@ class LayeredMemoryDeadlineTest {
     @ValueSource(booleans = {false, true})
     void timeoutWaitsForRetryAndDoesNotReportScanFailure(boolean longTerm) {
         try (var h = new Harness(longTerm)) {
-            h.processor.tick();
+            var work = h.processor.drain().toCompletableFuture();
             h.scanned.complete(List.of(h.stream));
             // 2026/11/10：默认后台时限允许超过旧四十五秒，但超出九十秒仍必须取消且不得提交。
             h.now.set(h.start.plusSeconds(50));
@@ -100,13 +100,14 @@ class LayeredMemoryDeadlineTest {
             h.now.set(h.start.plus(LayeredMemorySettings.defaults().timeout()).plusSeconds(1));
             var stopped = assertThrows(ExecutionStoppedException.class, h.control.get()::checkActive);
             assertEquals(ExecutionControl.StopReason.DEADLINE_EXCEEDED, stopped.reason());
-            h.processor.tick();
+            h.processor.drain();
             verify(h.layers, times(1)).streams(anyString());
             verifyNoInteractions(h.logger);
 
             h.retry.complete(null);
             // 2026/11/07：取消不代表原端口退出，生成物理完成后才能结束本代退避链。
             h.finishGeneration();
+            work.orTimeout(2, TimeUnit.SECONDS).join();
             var lease = longTerm ? h.longBatch.leaseId() : h.batch.leaseId();
             verify(h.logger, times(1)).warn(anyString(), contains("批次=" + lease));
             verify(h.logger, never()).warn(anyString(), contains("目录扫描或退避"));

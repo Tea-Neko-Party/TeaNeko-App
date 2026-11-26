@@ -6,9 +6,9 @@ import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.TextMessage;
 import org.zexnocs.teanekoapp.client.GuardedClientWebSocketHandler;
 import org.zexnocs.teanekoapp.client.TeaNekoClientScanner;
 import org.zexnocs.teanekoapp.client.api.ITeaNekoClient;
@@ -16,18 +16,27 @@ import org.zexnocs.teanekoapp.client.api.TeaNekoClient;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 验证客户端连接归属、停用排空和失败后重试，不用网络模拟关闭回调已经完成。
@@ -127,7 +136,7 @@ class PluginClientConnectionsTest {
 
     /** @return 测试客户端提供者目录 */
     private PluginRegistry registry() {
-        return new PluginRegistry(List.of(() -> new PluginDescriptor("provider", "1", 1, Set.of())));
+        return PluginRegistries.enabled(List.of(new PluginDescriptor("provider", "1", 1, Set.of())));
     }
 
     /**

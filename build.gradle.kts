@@ -27,8 +27,6 @@ plugins {
     id("com.github.ben-manes.versions") version "0.54.0"    // gradle version 插件
     id("se.bjurr.gitchangelog.git-changelog-gradle-plugin") version "3.1.2" // 根据 git 自动写入 changelog
 }
-extra.set("springAiVersion", "2.0.0-M3")
-val springAiVersion = extra["springAiVersion"] as String
 
 // ========= 版本信息 =========
 val versionProject = project
@@ -80,15 +78,11 @@ dependencies {
     implementation("tools.jackson.core:jackson-databind")
     implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
 
-    // ====== AI ======
-    implementation("org.springframework.ai:spring-ai-markdown-document-reader")
-
     // ====== development ======
     developmentOnly("org.springframework.boot:spring-boot-devtools")
 
     // ====== test ======
     // testImplementation("org.springframework.boot:spring-boot-starter-data-redis-test")
-    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -98,12 +92,17 @@ dependencies {
 
 // ========= 主类配置 =========
 // 2026/11/03：前端锁文件确保可复现安装，静态产物与 Java 一起进入同源发布包。
+val npmCommand = if (System.getProperty("os.name").startsWith("Windows")) {
+    listOf("cmd.exe", "/d", "/c", "npm")
+} else {
+    listOf("npm")
+}
+
 val webInstall = tasks.register<Exec>("webInstall") {
     group = "web"
     description = "根据锁文件安装控制台依赖"
     workingDir(layout.projectDirectory.dir("frontend"))
-    commandLine(if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm",
-        "ci", "--no-audit", "--no-fund")
+    commandLine(npmCommand + listOf("ci", "--no-audit", "--no-fund"))
     inputs.files("frontend/package.json", "frontend/package-lock.json")
     outputs.dir("frontend/node_modules")
 }
@@ -113,7 +112,7 @@ val webBuild = tasks.register<Exec>("webBuild") {
     description = "检查 TypeScript 并构建控制台静态资源"
     dependsOn(webInstall)
     workingDir(layout.projectDirectory.dir("frontend"))
-    commandLine(if (System.getProperty("os.name").startsWith("Windows")) "npm.cmd" else "npm", "run", "build")
+    commandLine(npmCommand + listOf("run", "build"))
     inputs.dir("frontend/src")
     // 2026/11/04：供应商图标等公开资源变更也必须重新构建并进入发布产物。
     inputs.dir("frontend/public")
@@ -135,6 +134,7 @@ val generateVersionInfo = tasks.register<WriteProperties>("generateVersionInfo")
 // 2026/11/04：同时登记资源目录，Gradle 类路径和 IDE 导入使用同一份生成结果。
 sourceSets.named("main") {
     resources.srcDir(generateVersionInfo.map { it.destinationFile.get().asFile.parentFile })
+    resources.exclude("application-dev.properties", "application-dev.yml", "application-dev.yaml")
 }
 
 tasks.named<ProcessResources>("processResources") {
@@ -186,6 +186,35 @@ tasks.withType<Test> {
             jvmArgs("-javaagent:$byteBuddyAgent")
         }
     }
+}
+
+tasks.test {
+    useJUnitPlatform { excludeTags("mysql", "live-model") }
+}
+
+tasks.register<Test>("mysqlTest") {
+    group = "verification"
+    description = "在显式指定的独立 MySQL 库上验证事务与并发"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("mysql") }
+    outputs.upToDateWhen { false }
+    doFirst {
+        require(!System.getenv("TEANEKO_TEST_DB_URL").isNullOrBlank()
+                && !System.getenv("TEANEKO_TEST_DB_USER").isNullOrBlank()
+                && System.getenv("TEANEKO_TEST_DB_PASSWORD") != null) {
+            "mysqlTest 需要独立验收库的 TEANEKO_TEST_DB_URL、TEANEKO_TEST_DB_USER 和 TEANEKO_TEST_DB_PASSWORD。"
+        }
+    }
+}
+
+tasks.register<Test>("liveModelTest") {
+    group = "verification"
+    description = "显式运行真实模型联调"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("live-model") }
+    outputs.upToDateWhen { false }
 }
 
 // ========== 注册任务 ==========
@@ -300,11 +329,6 @@ tasks.register<CopyConfigToTemplates>("copyConfigToTemplates") {
 
 tasks.register<CopyTemplatesToConfig>("copyTemplatesToConfig") {
     description = "复制 templates/config 目录下的配置文件到 config 文件夹下"
-}
-dependencyManagement {
-    imports {
-        mavenBom("org.springframework.ai:spring-ai-bom:$springAiVersion")
-    }
 }
 
 // --------- 其他配置 ---------

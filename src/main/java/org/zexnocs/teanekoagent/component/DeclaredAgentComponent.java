@@ -3,6 +3,9 @@ package org.zexnocs.teanekoagent.component;
 import org.zexnocs.teanekocore.framework.composition.ComponentKey;
 import org.zexnocs.teanekocore.framework.composition.ComponentPatch;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +15,7 @@ import java.util.Set;
  * 插件可以直接实现接口，或继承本类贡献独立系统及进一步的参数校验。
  *
  * <br>2026/11/10：公开可选择模型的字段契约及安全配置投影。
+ * <br>2026/11/21：缓存默认参数模板，逐轮独立合并显式值。
  *
  * @author zExNocs
  * @date 2026/11/04
@@ -19,8 +23,10 @@ import java.util.Set;
  * @version 4.9.1-l
  */
 public abstract class DeclaredAgentComponent implements IAgentComponent {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final String id;
     private final Map<String, Object> defaults;
+    private final ObjectNode defaultParameters;
     private final List<Field> fields;
     private final ComponentKey<ComponentParameters> key;
 
@@ -32,6 +38,7 @@ public abstract class DeclaredAgentComponent implements IAgentComponent {
     protected DeclaredAgentComponent(String id, Map<String, Object> defaults, List<Field> fields) {
         this.id = id;
         this.defaults = Map.copyOf(defaults);
+        this.defaultParameters = JSON.valueToTree(this.defaults);
         this.fields = List.copyOf(fields);
         key = ComponentKey.of("agent.component." + id + ".parameters", ComponentParameters.class);
     }
@@ -89,8 +96,7 @@ public abstract class DeclaredAgentComponent implements IAgentComponent {
      */
     @Override
     public ComponentPatch initialize(AgentAssembly assembly) {
-        var json = new tools.jackson.databind.ObjectMapper().valueToTree(defaults);
-        var values = (tools.jackson.databind.node.ObjectNode) json;
+        var values = defaultParameters.deepCopy();
         assembly.settings(id).properties().forEach(entry -> values.set(entry.getKey(), entry.getValue()));
         return ComponentPatch.builder().put(key, new ComponentParameters(values.toString())).build();
     }

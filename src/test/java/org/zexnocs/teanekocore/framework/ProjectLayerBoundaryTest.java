@@ -34,17 +34,22 @@ class ProjectLayerBoundaryTest {
      * @throws Exception 当生产源码无法读取时
      */
     @Test
-    void productionDependenciesPointOnlyDownward() throws Exception {
+    void productionDependenciesAndToolProvidersRespectLayerBoundaries() throws Exception {
         var violations = new ArrayList<String>();
         try (var paths = Files.walk(ROOT)) {
             for (var file : paths.filter(path -> path.toString().endsWith(".java")).toList()) {
                 var relative = ROOT.relativize(file);
                 String layer = relative.getName(0).toString();
+                String source = Files.readString(file).replaceAll("(?s)/\\*.*?\\*/", "")
+                        .replaceAll("(?m)^\\s*//.*$", "");
+                if (TOOL.matcher(source).results().count() > 1) {
+                    violations.add(relative + " 聚合了多个工具方法");
+                }
                 int rank = LAYERS.indexOf(layer);
                 if (rank < 0) {
                     continue;
                 }
-                var matcher = REFERENCE.matcher(code(file));
+                var matcher = REFERENCE.matcher(source);
                 while (matcher.find()) {
                     if (LAYERS.indexOf(matcher.group(1)) > rank) {
                         violations.add(relative + " → " + matcher.group(1));
@@ -52,34 +57,6 @@ class ProjectLayerBoundaryTest {
                 }
             }
         }
-        assertTrue(violations.isEmpty(), () -> "发现反向项目依赖：" + violations);
-    }
-
-    /**
-     * 单独的工具提供者可以独立注册和禁用，共享业务通过服务而非聚合注解类复用。
-     * @throws Exception 当生产源码无法读取时
-     */
-    @Test
-    void annotatedToolsHaveIndependentProviders() throws Exception {
-        var violations = new ArrayList<String>();
-        try (var paths = Files.walk(ROOT)) {
-            for (var file : paths.filter(path -> path.toString().endsWith(".java")).toList()) {
-                if (TOOL.matcher(code(file)).results().count() > 1) {
-                    violations.add(ROOT.relativize(file).toString());
-                }
-            }
-        }
-        assertTrue(violations.isEmpty(), () -> "工具提供者仍聚合多个工具方法：" + violations);
-    }
-
-    /**
-     * 去除说明注释但保留字符串，防止漏检反射类名与内联全限定引用。
-     * @param file 当前源码文件
-     * @return 不含块注释及独占行注释的源码
-     * @throws Exception 当文件读取失败时
-     */
-    private static String code(Path file) throws Exception {
-        return Files.readString(file).replaceAll("(?s)/\\*.*?\\*/", "")
-                .replaceAll("(?m)^\\s*//.*$", "");
+        assertTrue(violations.isEmpty(), () -> "项目分层或工具声明违规：" + violations);
     }
 }

@@ -52,6 +52,7 @@ import org.zexnocs.teanekoagent.runtime.prompt.IAgentPromptSource;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.IMemoryAccessPolicy;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessPolicy;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessService;
@@ -73,6 +74,7 @@ import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.IMemoryRecallServ
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallService;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallSettings;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -207,7 +209,8 @@ class AgentMemoryToolIntegrationTest {
             var logger = mock(ILogger.class);
             var namespaces = new MemoryNamespaceRegistry(db.store, () -> 5, clock); namespaces.ensureShared().toCompletableFuture().join();
             references = new StoreAgentMemoryReferences(ignored -> new AgentScopePolicy(true, policy.get().enabled(), AgentScopePolicy.Mode.ACTIVE),
-                    new EasyDataMemoryNamespaceBindingStore(db.store), namespaces, executor);
+                    new EasyDataMemoryNamespaceBindingStore(db.store), namespaces,
+                    PluginRegistries.enabled(CognitionPlugin.class), executor);
             var recall = new MemoryRecallService(db.recall, recallSettings::get, clock, executor, evidence -> db.mapper.writeValueAsString(evidence).length());
             IMemoryRecallService counted = request -> { memoryReads.incrementAndGet(); return recall.recall(request); };
             memory = new MemoryAccessService(ignored -> policy.get(), references, counted, new UserProfileService(counted, executor), new MemoryFacts(db.facts, clock), executor);

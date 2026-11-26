@@ -2,8 +2,8 @@ package org.zexnocs.teanekoapp.web.plugins;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.mock.env.MockEnvironment;
 import org.zexnocs.teanekoapp.web.WebSecurityFileConfig;
 import org.zexnocs.teanekocore.file_config.FileConfigScanner;
 import org.zexnocs.teanekocore.file_config.FileConfigService;
@@ -18,6 +18,7 @@ import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -159,7 +160,7 @@ class PluginConsoleTest {
      * @return 测试拥有的普通插件目录
      */
     private static PluginRegistry plugins() {
-        return new PluginRegistry(List.of(() -> new PluginDescriptor("sample.plugin", "1", 1, Set.of())));
+        return PluginRegistries.enabled(List.of(new PluginDescriptor("sample.plugin", "1", 1, Set.of())));
     }
 
     /**

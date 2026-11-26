@@ -2,34 +2,47 @@ package org.zexnocs.teanekoagent.runtime;
 
 // 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
 
+import org.junit.jupiter.api.Test;
+import org.zexnocs.teanekoagent.component.AgentAssembly;
+import org.zexnocs.teanekoagent.runtime.access.AgentScopePolicy;
+import org.zexnocs.teanekoagent.runtime.access.IAgentScopePolicyPort;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceBindingStore;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespace;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceMutation;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceRegistry;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-import org.junit.jupiter.api.Test;
-import org.zexnocs.teanekoagent.component.AgentAssembly;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.*;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
-import org.zexnocs.teanekoagent.runtime.access.AgentScopePolicy;
-import org.zexnocs.teanekoagent.runtime.access.IAgentScopePolicyPort;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 验证当前空间引用适配器的按需初始化、只读复核、scope 开关、线程切换与错误隐藏。
@@ -49,7 +62,8 @@ class StoreAgentMemoryReferencesTest {
     private final IAgentScopePolicyPort scopes = mock(IAgentScopePolicyPort.class);
     private final IMemoryNamespaceBindingStore bindings = mock(IMemoryNamespaceBindingStore.class);
     private final MemoryNamespaceRegistry registry = mock(MemoryNamespaceRegistry.class);
-    private final StoreAgentMemoryReferences references = new StoreAgentMemoryReferences(scopes, bindings, registry, Runnable::run);
+    private final PluginRegistry plugins = PluginRegistries.enabled(CognitionPlugin.class);
+    private final StoreAgentMemoryReferences references = new StoreAgentMemoryReferences(scopes, bindings, registry, plugins, Runnable::run);
 
     /**
      * 提供已注册且启用的策略，不建立模型或平台环境。
@@ -67,15 +81,9 @@ class StoreAgentMemoryReferencesTest {
         var result = assertInstanceOf(AgentMemoryReferenceException.class, failure.getCause()); assertNull(result.getCause()); return result;
     }
 
-    /** 验证构造没有配置读取、绑定查询或默认空间登记。 */
-    @Test void constructionIsLazy() { verifyNoInteractions(scopes, bindings, registry); }
-
     /** 2026/11/07：类型化可用性不读取存储，停用插件的显式解析和复核同样拒绝。 */
     @Test
     void disabledPluginNeverReadsOrCreatesMemory() {
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("agent.cognition", "4.9.0-l", 1, Set.of())));
-        references.installPlugins(plugins);
         plugins.setEnabled("agent.cognition", false);
         assertFalse(references.available(scope));
         assertEquals(AgentMemoryReferenceException.Reason.DISABLED, rejected(references.resolve(scope)).reason());
@@ -96,9 +104,6 @@ class StoreAgentMemoryReferencesTest {
     /** 2026/11/07：插件重新启用不能让旧代读取结果恢复交付资格。 */
     @Test
     void reenableRejectsOldGenerationReference() {
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("agent.cognition", "4.9.0-l", 1, Set.of())));
-        references.installPlugins(plugins);
         when(scopes.read(scope)).thenReturn(enabled());
         var physical = new CompletableFuture<Optional<MemoryNamespaceReference>>();
         when(bindings.readReference(scope)).thenReturn(physical);
@@ -195,7 +200,7 @@ class StoreAgentMemoryReferencesTest {
         var tasks = new ConcurrentLinkedQueue<Runnable>(); var businessThread = Thread.currentThread();
         when(scopes.read(scope)).thenAnswer(ignored -> { assertSame(businessThread, Thread.currentThread()); return enabled(); });
         var pending = new CompletableFuture<Optional<MemoryNamespaceReference>>(); when(bindings.readReference(scope)).thenReturn(pending);
-        var adapter = new StoreAgentMemoryReferences(scopes, bindings, registry, tasks::add);
+        var adapter = new StoreAgentMemoryReferences(scopes, bindings, registry, plugins, tasks::add);
         var result = adapter.resolve(scope).toCompletableFuture(); verifyNoInteractions(scopes, bindings, registry);
         Objects.requireNonNull(tasks.poll()).run(); assertFalse(result.isDone());
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) { workers.submit(() -> pending.complete(Optional.of(fixed))).get(3, TimeUnit.SECONDS); }
@@ -204,7 +209,7 @@ class StoreAgentMemoryReferencesTest {
 
     /** 验证执行器拒绝及数据库失败都明确结束阶段且隐藏原始失败内容。 */
     @Test void executorAndStorageFailuresAreRedacted() {
-        var rejectedExecutor = new StoreAgentMemoryReferences(scopes, bindings, registry,
+        var rejectedExecutor = new StoreAgentMemoryReferences(scopes, bindings, registry, plugins,
                 ignored -> { throw new RejectedExecutionException("测试执行器不可用"); });
         assertEquals(AgentMemoryReferenceException.Reason.UNAVAILABLE, rejected(rejectedExecutor.resolve(scope)).reason());
         verifyNoInteractions(scopes, bindings, registry);

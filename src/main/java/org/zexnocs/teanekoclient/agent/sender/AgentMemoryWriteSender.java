@@ -16,11 +16,12 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 明确记忆新增只解析真实原文，不能替换主体或空间。
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
+ * <br>2026/11/21：按操作协议确定发送数据与响应语义。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.4.1
- * @version 4.8.0-l
+ * @version 4.9.1-l
  */
 @Component
 public final class AgentMemoryWriteSender extends AbstractAgentSender<AgentMemoryWriteResponse> {
@@ -46,6 +47,6 @@ public final class AgentMemoryWriteSender extends AbstractAgentSender<AgentMemor
      * @return 包含实际业务终态的任务
      */
     public TaskFuture<ITaskResult<AgentMemoryWriteResponse>> send(ITeaNekoMessageData source, @Nullable ExecutionControl parent) {
-        return sendSingle(new AgentSendData<>(client, mapper, AgentMemoryWriteResponse.class, AgentSendData.Kind.MEMORY_WRITE, source, "", parent));
+        return sendSingle(new AgentSendData<>(client, mapper, AgentMemoryWriteResponse.PROTOCOL, source, "", parent));
     }
 }

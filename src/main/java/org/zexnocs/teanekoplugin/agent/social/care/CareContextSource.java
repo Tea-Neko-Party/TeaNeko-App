@@ -37,10 +37,11 @@ import java.util.concurrent.CompletionStage;
  * 以真实私聊互动和关系状态决定是否值得调用主动模型，发送前再次检查用户是否已经回复。
  * <br>2026/11/06：占用与计数持久化；弃言不记为发言，未知结果暂停到用户再次联系。
  * <br>2026/11/07：按插件归属迁移业务实现，保留原配置与持久化契约。
+ * <br>2026/11/21：关怀资料仅使用本轮启用且通过复核的心情。
  * @author zExNocs
  * @date 2026/11/06
  * @since 4.8.6-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 @org.zexnocs.teanekocore.plugin.PluginOwned("agent.social")
@@ -94,6 +95,7 @@ public final class CareContextSource implements IProactiveContextSource {
         if (target.group() || config.isEmpty() || affinity.isEmpty() || user.isEmpty() || !access.readable(target.scope())) {
             return CompletableFuture.completedStage(Optional.empty());
         }
+        var moodSettings = access.settings(target.scope(), "mood");
         int initial = affinity.get().path("initial").asInt(30);
         var now = Instant.now();
         return control.guard(references.verify(reference)).thenCompose(ignored -> activity(reference, user.get(), now))
@@ -111,7 +113,7 @@ public final class CareContextSource implements IProactiveContextSource {
                                 old.lastUser(), old.sourceKey(), old.lastCare(), old.reminders(), request.toString(),
                                 now.plus(Duration.ofHours(config.get().path("cooldownHours").asInt(24))), old.revision() + 1);
                     }).thenApply(state -> state.pending().equals(request.toString())
-                            ? Optional.of(new CareSession(reference, user.get(), target, state, recent, config.get(), initial))
+                            ? Optional.of(new CareSession(reference, user.get(), target, state, recent, config.get(), moodSettings, initial))
                             : Optional.empty());
                 });
     }
@@ -185,6 +187,7 @@ public final class CareContextSource implements IProactiveContextSource {
         private final SocialState state;
         private final Activity activity;
         private final JsonNode config;
+        private final Optional<JsonNode> moodSettings;
         private final int initial;
         /**
          * @param reference 固定空间
@@ -192,27 +195,30 @@ public final class CareContextSource implements IProactiveContextSource {
          * @param target 原目标
          * @param state 占用状态
          * @param activity 原互动
-         * @param config 原配置
+         * @param config 原关怀配置
+         * @param moodSettings 本次资料允许公开的心情配置
          * @param initial 初值
          */
         private CareSession(MemoryNamespaceReference reference, UUID user, ProactiveTargets.Target target, SocialState state,
-                            Activity activity, JsonNode config, int initial) {
+                            Activity activity, JsonNode config, Optional<JsonNode> moodSettings, int initial) {
             this.reference = reference;
             this.user = user;
             this.target = target;
             this.state = state;
             this.activity = activity;
             this.config = config.deepCopy();
+            this.moodSettings = moodSettings;
             this.initial = initial;
         }
         /** @return 当前人格可用的关怀缘由，不捏造用户遭遇 */
         @Override public String context() {
             int hours = (int) Duration.between(state.lastUser(), Instant.now()).toHours();
-            int decay = access.settings(target.scope(), "mood").map(value -> value.path("decayHours").asInt(12)).orElse(12);
+            var mood = moodSettings.map(value -> "；心情倾向="
+                    + state.currentMood(Instant.now(), value.path("decayHours").asInt(12))).orElse("");
             String feeling = state.reminders() == 0 ? "想念或惦记" : "有些担心、失落或轻微闹别扭，具体取决于原人格";
             return "主动关怀参考：当前是与该用户的私聊，亲近度=" + state.affinity() + "，距上次来信约 " + hours
                     + " 小时；此前未回复的关怀=" + state.reminders() + " 次。可表现为" + feeling
-                    + "；心情倾向=" + state.currentMood(Instant.now(), decay) + "。"
+                    + mood + "。"
                     + "已发言未回复=" + activity.replyAt().isAfter(state.lastUser())
                     + "。结合原人格决定弃言或简短关心，不把离线当危险证据，不要求立刻回复，不施加愧疚，也不要重复之前的问候。";
         }
@@ -223,6 +229,7 @@ public final class CareContextSource implements IProactiveContextSource {
         @Override public CompletionStage<Void> verify(ExecutionControl control) {
             if (!access.readable(target.scope()) || access.settings(target.scope(), "care").filter(config::equals).isEmpty()
                     || access.settings(target.scope(), "affinity").isEmpty()
+                    || moodSettings.isPresent() && !moodSettings.equals(access.settings(target.scope(), "mood"))
                     || transport.user(target.scope(), target.id()).filter(user::equals).isEmpty()) {
                 return CompletableFuture.failedStage(new IllegalStateException("主动关怀配置或真实用户映射已变化。"));
             }

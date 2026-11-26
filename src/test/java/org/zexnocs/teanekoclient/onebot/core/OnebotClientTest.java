@@ -6,17 +6,26 @@ import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.zexnocs.teanekoapp.command.TeaNekoCommandConverter;
+import org.zexnocs.teanekoapp.response.ResponseEvent;
+import org.zexnocs.teanekoapp.response.interfaces.IResponseService;
+import org.zexnocs.teanekoapp.teauser.interfaces.ITeaUserService;
 import org.zexnocs.teanekoclient.onebot.event.OnebotEventShareComponent;
+import org.zexnocs.teanekocore.event.core.EventScanner;
 import org.zexnocs.teanekocore.event.interfaces.IEventService;
+import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.logger.ILogger;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -41,11 +50,12 @@ import static org.mockito.Mockito.when;
  * 2026/11/03：验证指令台固定连接、账号与平台状态限制，不回退广播。
  * <br>2026/11/04：校正 @since 为首次引入版本。
  * <br>2026/11/07：验证完整消息饱和时仍接收 API 回执，关闭不提前回收业务占用。
+ * <br>2026/11/21：回执预留通道使用客户端关联入口。
  *
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.6.1-l
- * @version 4.8.7-l
+ * @version 4.9.1-l
  */
 @Timeout(10)
 class OnebotClientTest {
@@ -57,23 +67,20 @@ class OnebotClientTest {
     void boundsWholeInboundWorkAndReservesResponseCapacity() throws Exception {
         var logger = mock(ILogger.class);
         var events = mock(IEventService.class);
-        var component = new OnebotEventShareComponent(logger,
-            mock(org.zexnocs.teanekocore.event.core.EventScanner.class), new tools.jackson.databind.ObjectMapper(),
-            mock(OnebotTeaNekoClient.class), mock(org.zexnocs.teanekoapp.teauser.interfaces.ITeaUserService.class),
-            events, mock(org.zexnocs.teanekoapp.command.TeaNekoCommandConverter.class),
-            mock(org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService.class), mock(OnebotDebuggerService.class));
+        var component = component(logger, events);
         var pending = new CompletableFuture<Void>();
         var started = new CountDownLatch(64);
         var response = new CountDownLatch(1);
+        var responses = mock(IResponseService.class);
+        var client = new OnebotClient(logger, events, component, responses);
+        when(responses.receive(same(client), any(ResponseEvent.class), same(events))).thenAnswer(call -> {
+            response.countDown();
+            return CompletableFuture.completedStage(null);
+        });
         when(events.pushEventWithCompletion(any())).thenAnswer(call -> {
-            if (call.getArgument(0) instanceof org.zexnocs.teanekoapp.response.ResponseEvent) {
-                response.countDown();
-                return CompletableFuture.completedStage(null);
-            }
             started.countDown();
             return pending;
         });
-        var client = new OnebotClient(logger, events, component);
         var session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn("容量验收连接");
         when(session.isOpen()).thenReturn(true);
@@ -89,11 +96,11 @@ class OnebotClientTest {
             assertTrue(response.await(3, TimeUnit.SECONDS));
             client.handleTextMessage(session, frame);
             verify(session).close(argThat(status -> status.getCode() == 1013));
-            verify(events, times(65)).pushEventWithCompletion(any());
+            verify(events, times(64)).pushEventWithCompletion(any());
             client.stop();
             assertEquals(64, client.getInboundCount());
             pending.complete(null);
-            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(3))
+            await().atMost(Duration.ofSeconds(3))
                 .untilAsserted(() -> assertEquals(0, client.getInboundCount()));
             verify(logger, never()).error(anyString(), anyString(), any(Throwable.class));
         } finally {
@@ -101,6 +108,13 @@ class OnebotClientTest {
             client.destroy();
         }
     }
+
+    private static OnebotEventShareComponent component(ILogger logger, IEventService events) {
+        return new OnebotEventShareComponent(logger, mock(EventScanner.class), new ObjectMapper(),
+            mock(OnebotTeaNekoClient.class), mock(ITeaUserService.class), events, mock(TeaNekoCommandConverter.class),
+            mock(IFileConfigService.class), mock(OnebotDebuggerService.class));
+    }
+
     /**
      * 只有唯一连接且已从原始帧确认账号才可查询，换号帧立即使原绑定失效。
      * @throws Exception 当测试连接登记失败时
@@ -110,13 +124,10 @@ class OnebotClientTest {
         var logger = mock(ILogger.class);
         var events = mock(IEventService.class);
         when(events.pushEventWithCompletion(any())).thenReturn(CompletableFuture.completedStage(null));
-        var component = new OnebotEventShareComponent(logger,
-            mock(org.zexnocs.teanekocore.event.core.EventScanner.class), new tools.jackson.databind.ObjectMapper(),
-            mock(OnebotTeaNekoClient.class), mock(org.zexnocs.teanekoapp.teauser.interfaces.ITeaUserService.class),
-            events, mock(org.zexnocs.teanekoapp.command.TeaNekoCommandConverter.class),
-            mock(org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService.class),
-            mock(OnebotDebuggerService.class));
-        var client = new OnebotClient(logger, events, component);
+        var component = component(logger, events);
+        var responses = mock(IResponseService.class);
+        var client = new OnebotClient(logger, events, component, responses);
+        when(responses.receive(same(client), any(), same(events))).thenReturn(CompletableFuture.completedStage(null));
         var session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn("账号连接");
         when(session.isOpen()).thenReturn(true);
@@ -124,10 +135,7 @@ class OnebotClientTest {
             client.afterConnectionEstablished(session);
             assertFalse(client.connectionIdentity().ready());
             client.handleTextMessage(session, new TextMessage("{\"self_id\":123,\"status\":\"ok\",\"echo\":\"x\",\"data\":[]}"));
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-            while (!client.connectionIdentity().ready() && System.nanoTime() < deadline) {
-                Thread.sleep(5);
-            }
+            await().atMost(Duration.ofSeconds(3)).until(() -> client.connectionIdentity().ready());
             var bound = client.connectionIdentity();
             assertTrue(bound.ready());
             assertEquals("123", bound.selfId());
@@ -177,7 +185,7 @@ class OnebotClientTest {
      */
     @Test void closesResourcesBeforeContainerDestruction() throws Exception {
         var logger = mock(ILogger.class); var events = mock(IEventService.class);
-        var client = new OnebotClient(logger, events, mock(OnebotEventShareComponent.class));
+        var client = new OnebotClient(logger, events, mock(OnebotEventShareComponent.class), mock(IResponseService.class));
         var session = mock(WebSocketSession.class); var open = new AtomicBoolean(true);
         when(session.getId()).thenReturn("原连接"); when(session.isOpen()).thenAnswer(ignored -> open.get());
         var sending = new CompletableFuture<Void>(); var interrupted = new CompletableFuture<Void>();
@@ -207,7 +215,8 @@ class OnebotClientTest {
     /** 运行期关闭通道和其他传输异常仍报错，不能因降噪而漏报真实故障。 */
     @Test void preservesUnexpectedTransportErrors() {
         var logger = mock(ILogger.class);
-        var client = new OnebotClient(logger, mock(IEventService.class), mock(OnebotEventShareComponent.class));
+        var client = new OnebotClient(logger, mock(IEventService.class), mock(OnebotEventShareComponent.class),
+            mock(IResponseService.class));
         var session = mock(WebSocketSession.class); when(session.getId()).thenReturn("故障连接");
         try {
             var runtimeFailure = new IOException(new ClosedChannelException());

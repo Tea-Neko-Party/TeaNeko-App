@@ -5,11 +5,15 @@ package org.zexnocs.teanekoplugin.agent.cognition.memory.recall;
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 import org.jspecify.annotations.Nullable;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactValue;
 import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactValue;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * 确定性查询条件；空集合表示不限，不隐式按调用者或来源 scope 隔离共享空间。
@@ -17,6 +21,7 @@ import java.util.*;
  *
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：认知业务与宿主生命周期解耦，保留原身份、事务及异步完成边界。
+ * <br>2026/11/21：由调用方明确指定召回条件。
  *
  * @param subjectId 可选主体筛选
  * @param sourceScope 可选明确来源筛选
@@ -31,7 +36,7 @@ import java.util.*;
  * @author zExNocs
  * @date 2026/10/29
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public record MemoryRecallQuery(@Nullable UUID subjectId, @Nullable AgentScope sourceScope, Set<MemoryFactValue.Kind> kinds,
         Set<String> tags, List<String> keywords, @Nullable Instant start, @Nullable Instant end, boolean includeEstimated, Set<UUID> excludedSubjects) {
@@ -72,12 +77,6 @@ public record MemoryRecallQuery(@Nullable UUID subjectId, @Nullable AgentScope s
                 || start != null && end != null && end.isBefore(start)) { throw new IllegalArgumentException("记忆查询条件容量或时间顺序无效。"); }
         keywords = keywords.stream().map(word -> word.strip().toLowerCase(Locale.ROOT)).distinct().toList();
     }
-
-    /**
-     * 构造共享空间内无额外筛选的查询，仍排除过期证据。
-     * @return 允许记录时间估算的查询
-     */
-    public static MemoryRecallQuery all() { return new MemoryRecallQuery(null, null, Set.of(), Set.of(), List.of(), null, null, true); }
 
     /**
      * 在一次查询固定时刻判断证据，按需构建哈希标签集合以避免多标签的重复线性查找。

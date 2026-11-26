@@ -11,7 +11,7 @@ import org.zexnocs.teanekoagent.plugin.AgentPluginRuntime;
 import org.zexnocs.teanekoagent.plugin.IAgentFeature;
 import org.zexnocs.teanekocore.event.interfaces.IEventService;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
 import java.util.Set;
@@ -32,9 +32,8 @@ class AgentFeatureDependencyTest {
     /** 停用任一必需能力后消费者整组退出，重新启用后重新固定代次。 */
     @Test
     void disabledDependencyRemovesItsConsumer() {
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("test.source", "1", 1, Set.of()),
-                () -> new PluginDescriptor("test.consumer", "1", 1, Set.of())));
+        var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("test.source", "1", 1, Set.of()),
+                new PluginDescriptor("test.consumer", "1", 1, Set.of())));
         var runtime = new AgentPluginRuntime(plugins,
                 List.of(new Feature("test.source", "source", Set.of()),
                         new Feature("test.consumer", "consumer", Set.of("test.source:source"))),

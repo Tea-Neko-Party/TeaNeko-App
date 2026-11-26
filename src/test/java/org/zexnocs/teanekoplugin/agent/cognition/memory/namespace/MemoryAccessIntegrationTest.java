@@ -2,48 +2,62 @@ package org.zexnocs.teanekoplugin.agent.cognition.memory.namespace;
 
 // 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.zexnocs.teanekoagent.runtime.AgentActorContext;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoagent.runtime.access.AgentScopePolicy;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessContext;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessException;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessPolicy;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessService;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAddIntent;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAddResult;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.EasyDataMemoryNamespaceBindingStore;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryEventTime;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactGenerationException;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactReceipt;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactValue;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFacts;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.profile.UserProfileService;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.IMemoryRecallService;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallQuery;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallRequest;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallSettings;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.access.MemoryAccessService;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallService;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.access.*;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.EasyDataMemoryNamespaceBindingStore;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.*;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.profile.UserProfileService;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.*;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.recall.MemoryRecallSettings;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
-import org.zexnocs.teanekoagent.runtime.AgentActorContext;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
-import org.zexnocs.teanekoagent.runtime.access.AgentScopePolicy;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 将可信访问边界与真实绑定、事实、Recall 事务适配组合，验证提交、重放和切换竞争。
@@ -84,7 +98,8 @@ class MemoryAccessIntegrationTest {
      */
     private IAgentMemoryReferences references(NamespaceDatabaseFixture fixture, Executor executor) {
         return new StoreAgentMemoryReferences(ignored -> new AgentScopePolicy(true, true, AgentScopePolicy.Mode.PASSIVE_BASIC),
-                new EasyDataMemoryNamespaceBindingStore(fixture.store), new MemoryNamespaceRegistry(fixture.store, () -> 5, clock), executor);
+                new EasyDataMemoryNamespaceBindingStore(fixture.store), new MemoryNamespaceRegistry(fixture.store, () -> 5, clock),
+                PluginRegistries.enabled(CognitionPlugin.class), executor);
     }
 
     /**

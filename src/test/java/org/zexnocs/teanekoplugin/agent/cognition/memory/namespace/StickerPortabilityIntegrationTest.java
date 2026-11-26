@@ -245,14 +245,16 @@ class StickerPortabilityIntegrationTest {
     @Test
     void samplingCurveAndValidationRemainDeterministic() {
         var dynamic = new StickerAnalysisSampling(StickerAnalysisSampling.Mode.DYNAMIC, .1, 1, .01, .2);
-        assertEquals(1, dynamic.probability(0));
-        assertEquals(.431091497, dynamic.probability(100), 0.000001);
-        assertEquals(.116484075, dynamic.probability(200), 0.000001);
-        assertEquals(.1, dynamic.probability(Long.MAX_VALUE));
+        var quarter = new UUID(0, 1L << 60);
+        var eighth = new UUID(0, 1L << 59);
+        assertTrue(dynamic.accepts(quarter, 0));
+        assertTrue(dynamic.accepts(quarter, 100));
+        assertFalse(dynamic.accepts(quarter, 200));
+        assertFalse(dynamic.accepts(eighth, Long.MAX_VALUE));
         var fixed = new StickerAnalysisSampling(StickerAnalysisSampling.Mode.STATIC, .1, 1, .01, .2);
-        assertEquals(.2, fixed.probability(1000));
-        UUID job = UUID.randomUUID();
-        assertEquals(fixed.accepts(job, 0), fixed.accepts(job, 1000));
+        assertTrue(fixed.accepts(eighth, 0));
+        assertTrue(fixed.accepts(eighth, 1000));
+        assertFalse(fixed.accepts(quarter, 0));
         assertThrows(IllegalArgumentException.class, () -> new StickerAnalysisSampling(
                 StickerAnalysisSampling.Mode.STATIC, .8, .2, .01, .2));
         assertThrows(IllegalArgumentException.class, () -> new StickerAnalysisSampling(
@@ -323,9 +325,10 @@ class StickerPortabilityIntegrationTest {
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
         try (var input = new java.io.ByteArrayInputStream(yaml)) {
             var config = parser.fromFileToData(input, configType);
-            assertEquals(.35, config.snapshot().sampling().probability(100));
+            var quarter = new UUID(0, 1L << 60);
+            assertTrue(config.snapshot().sampling().accepts(quarter, 100));
             config.setAnalysisProbabilityMode(StickerAnalysisSampling.Mode.DYNAMIC);
-            assertEquals(.116484075, config.snapshot().sampling().probability(100), .000001);
+            assertFalse(config.snapshot().sampling().accepts(quarter, 100));
             assertEquals(.35, config.getAnalysisProbabilityStatic());
         }
         var defaults = parser.defaultDocument(configType);

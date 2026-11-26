@@ -28,11 +28,12 @@ import java.util.Map;
  * <br>2026/11/05：扫描时保存合并的类型说明，完整前缀和正则目录一次发布，失败重扫保留旧缓存。
  * <br>2026/11/06：重复命令、子命令和默认入口拒绝发布，并报告双方来源。
  * <br>2026/11/07：拒绝主命令、子命令和默认方法冲突，不保留部分目录。
+ * <br>2026/11/21：初始化与显式重扫复用公开重载入口。
  *
  * @author zExNocs
  * @date 2026/10/28
  * @since 4.0.0
- * @version 4.9.0-l
+ * @version 4.9.1-l
  * @see Command
  * @see DefaultCommand
  * @see SubCommand
@@ -145,14 +146,8 @@ public class CommandScanner implements IScanner {
     @Override
     public synchronized void init() {
         if (!initialized) {
-            _scan();
+            reload();
         }
-    }
-
-    /** 2026/11/05：重新发现不清理旧目录，完整校验后再替换。 */
-    @Override
-    public synchronized void reload() {
-        _scan();
     }
 
     /**
@@ -160,7 +155,8 @@ public class CommandScanner implements IScanner {
      * 2026/11/05：同时固定类型说明，全部扫描成功后一次发布两类目录。
      * @throws IllegalArgumentException 当命令方法不符合公开异步契约时
      */
-    protected synchronized void _scan() {
+    @Override
+    public synchronized void reload() {
         var prefixCommandMap = new LinkedHashMap<String, CommandMapData>();
         var regexpCommandMap = new LinkedHashMap<String, CommandMapData>();
         var beanPairs = iBeanScanner.getBeansWithAnnotation(Command.class);

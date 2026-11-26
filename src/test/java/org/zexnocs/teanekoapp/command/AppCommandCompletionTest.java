@@ -19,14 +19,23 @@ import org.zexnocs.teanekocore.database.configdata.scanner.ConfigManager;
 import org.zexnocs.teanekocore.database.configdata.scanner.ConfigManagerScanner;
 import org.zexnocs.teanekocore.logger.ILogger;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 验证应用配置、权限和拒绝反馈均等待真实异步完成。
@@ -56,7 +65,7 @@ class AppCommandCompletionTest {
         var rule = mock(ConfigManager.class);
         when(rule.namespaces()).thenReturn(new String[]{TeaNekoConfigNamespaces.GENERAL});
         when(scanner.getConfigManager("rule")).thenReturn(rule);
-        return new TeaNekoConfigCommand(mock(ILogger.class), scanner, config, mock(IConfigDataQueryService.class));
+        return new TeaNekoConfigCommand(mock(ILogger.class), scanner, config, mock(IConfigDataQueryService.class), List.of());
     }
 
     /**

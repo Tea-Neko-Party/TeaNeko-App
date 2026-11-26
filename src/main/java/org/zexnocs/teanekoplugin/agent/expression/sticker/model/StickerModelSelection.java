@@ -1,7 +1,6 @@
 package org.zexnocs.teanekoplugin.agent.expression.sticker.model;
 
 import org.springframework.stereotype.Service;
-import org.zexnocs.teanekoagent.component.AgentAssembly;
 import org.zexnocs.teanekoagent.component.AgentComponentRegistry;
 import org.zexnocs.teanekoagent.component.llm.ScopedLLMRouteSource;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
@@ -14,11 +13,13 @@ import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerAccess;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerAccessException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+
 import java.util.Optional;
 
 /**
  * 按组件选择生成一次主模型及备用模型计划，原始配置只用于路由绑定。
  * <br>2026/11/10：默认跟随 LLM 组件，跨模型切换不改变聊天配置。
+ * <br>2026/11/21：从本轮有效装配的公开字段读取视觉模型选择。
  *
  * @author zExNocs
  * @date 2026/11/10
@@ -57,15 +58,13 @@ public final class StickerModelSelection {
     public Plan plan(AgentScope scope, String legacyFallback) {
         var config = configs.getConfigData(manager, AgentScopeConfigData.class, scope.scopeId())
                 .orElseThrow(() -> new StickerAccessException(StickerAccess.SOURCE_DISABLED));
-        var serialized = components.normalizeConfiguration(mapper.writeValueAsString(config));
-        var assembly = components.effective(serialized);
+        var assembly = components.effectiveConfiguration(mapper.writeValueAsString(config));
         if (!config.isEnabled() || !assembly.has("sticker")) {
             throw new StickerAccessException(StickerAccess.SOURCE_DISABLED);
         }
-        var installed = AgentAssembly.document(serialized).path("components");
-        var selected = installed.path("sticker").path("model");
+        var selected = assembly.settings("sticker").path("model");
         boolean inherited = selected.path("source").asString("inherit").equals("inherit");
-        var model = inherited ? installed.path("llm") : selected;
+        var model = inherited ? assembly.settings("llm") : selected;
         String route = model.path("source").asString("system").equals("custom")
                 ? inherited ? ScopedLLMRouteSource.route(scope.scopeId(), config.assembly())
                     : ScopedLLMRouteSource.route(scope.scopeId(), config.assembly(), "sticker", "model")

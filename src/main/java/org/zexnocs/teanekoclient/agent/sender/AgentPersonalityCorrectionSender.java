@@ -16,11 +16,12 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 管理员提交原文表达候选，沿用当前人格字段与学习边界。
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
+ * <br>2026/11/21：按操作协议确定发送数据与响应语义。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.4.1
- * @version 4.8.0-l
+ * @version 4.9.1-l
  */
 @Component
 public final class AgentPersonalityCorrectionSender extends AbstractAgentSender<AgentPersonalityCorrectionResponse> {
@@ -48,6 +49,6 @@ public final class AgentPersonalityCorrectionSender extends AbstractAgentSender<
      * @return 包含实际业务终态的任务
      */
     public TaskFuture<ITaskResult<AgentPersonalityCorrectionResponse>> send(ITeaNekoMessageData source, String field, @Nullable ExecutionControl parent) {
-        return sendSingle(new AgentSendData<>(client, mapper, AgentPersonalityCorrectionResponse.class, AgentSendData.Kind.PERSONALITY_CORRECTION, source, field, parent));
+        return sendSingle(new AgentSendData<>(client, mapper, AgentPersonalityCorrectionResponse.PROTOCOL, source, field, parent));
     }
 }

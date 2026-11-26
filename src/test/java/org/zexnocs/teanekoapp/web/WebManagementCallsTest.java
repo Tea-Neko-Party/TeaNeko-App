@@ -1,5 +1,7 @@
 package org.zexnocs.teanekoapp.web;
 
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+
 // 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
 
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
@@ -30,7 +32,6 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.json.JsonMapper;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -220,8 +221,7 @@ class WebManagementCallsTest {
     void restrictingPolicyDuringExecutionPreservesTheLocalDenialCode() throws Exception {
         try (var scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
              var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var plugins = new PluginRegistry(List.of(), List.of(
-                    new org.zexnocs.teanekocore.plugin.HostCapability("teaneko.core", "1", java.util.Set.of())));
+            var plugins = PluginRegistries.enabled();
             var files = mock(IFileConfigService.class);
             var security = new WebSecurityFileConfig();
             security.setManagementResources(List.of());

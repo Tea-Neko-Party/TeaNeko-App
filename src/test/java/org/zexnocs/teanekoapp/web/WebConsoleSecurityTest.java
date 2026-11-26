@@ -579,14 +579,14 @@ class WebConsoleSecurityTest {
             var authentication = fixture.credentials.authenticate(UsernamePasswordAuthenticationToken.unauthenticated("admin", token));
             fixture.file.setMachineTokens(Map.of("onebot", " \t "));
             assertFalse(fixture.credentials.valid((WebCredentials.Principal) authentication.getPrincipal()));
-            assertTrue(fixture.credentials.machine("onebot", null));
-            assertTrue(fixture.credentials.machine("onebot", "Bearer arbitrary"));
-            assertFalse(fixture.credentials.machine("unknown", null));
+            assertTrue(WebCredentials.machine(fixture.file.snapshot().machineTokens().get("onebot"), null));
+            assertTrue(WebCredentials.machine(fixture.file.snapshot().machineTokens().get("onebot"), "Bearer arbitrary"));
+            assertFalse(WebCredentials.machine(fixture.file.snapshot().machineTokens().get("unknown"), null));
             assertTrue(fixture.credentials.authenticate(UsernamePasswordAuthenticationToken.unauthenticated("admin", token)).isAuthenticated());
             assertEquals(token, Files.readString(directory.resolve("runtime-admin-token")));
             fixture.file.setMachineTokens(Map.of("onebot", "a"));
-            assertTrue(fixture.credentials.machine("onebot", "Bearer a"));
-            assertFalse(fixture.credentials.machine("onebot", "Bearer b"));
+            assertTrue(WebCredentials.machine(fixture.file.snapshot().machineTokens().get("onebot"), "Bearer a"));
+            assertFalse(WebCredentials.machine(fixture.file.snapshot().machineTokens().get("onebot"), "Bearer b"));
         }
     }
 
@@ -1135,7 +1135,8 @@ class WebConsoleSecurityTest {
             assertThrows(BadCredentialsException.class, () -> restarted.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated("admin", generated)));
             String machine = TOKEN + "-machine";
-            fixture.file.setMachineTokens(Map.of("onebot", machine));
+            var machineTokens = new HashMap<>(Map.of("onebot", machine));
+            fixture.file.setMachineTokens(machineTokens);
             fixture.mvc.perform(fixture.request("/ws/onebot", false)).andExpect(status().isUnauthorized());
             fixture.mvc.perform(fixture.request("/ws/onebot", false).header("Authorization", "Bearer " + TOKEN))
                     .andExpect(status().isUnauthorized());
@@ -1178,7 +1179,11 @@ class WebConsoleSecurityTest {
             var captured = org.mockito.ArgumentCaptor.forClass(WebSocketSession.class);
             verify(delegate).afterConnectionEstablished(captured.capture());
             captured.getValue().sendMessage(new TextMessage("首次允许"));
-            fixture.file.setMachineTokens(Map.of("onebot", machine + "rotated"));
+            fixture.file.setEnabled(false);
+            fixture.mvc.perform(fixture.request("/ws/onebot", false)).andExpect(status().isUnauthorized());
+            fixture.mvc.perform(fixture.request("/ws/onebot", false).header("Authorization", "Bearer " + machine))
+                    .andExpect(status().isOk());
+            machineTokens.put("onebot", machine + "rotated");
             assertThrows(java.io.IOException.class, () -> captured.getValue().sendMessage(new TextMessage("禁止迟到")));
             handler.handleMessage(socket, new TextMessage("禁止入站"));
             verify(delegate, never()).handleMessage(any(), any());

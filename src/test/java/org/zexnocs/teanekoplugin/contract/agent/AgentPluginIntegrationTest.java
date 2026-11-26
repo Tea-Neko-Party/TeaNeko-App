@@ -65,13 +65,14 @@ import org.zexnocs.teanekocore.framework.function.IMethodCallable;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginOwned;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.agent.example.ExampleAgentPlugin;
 import org.zexnocs.teanekoplugin.agent.example.ExampleClockFeature;
 import org.zexnocs.teanekoplugin.agent.example.ExampleClockListener;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -213,7 +214,7 @@ class AgentPluginIntegrationTest {
      */
     private static final class Harness implements AutoCloseable {
         final InteractionRuntime runtime = new InteractionRuntime();
-        final PluginRegistry plugins = new PluginRegistry(List.of(() -> new PluginDescriptor("example.clock", "1", 1, Set.of())));
+        final PluginRegistry plugins = PluginRegistries.enabled(ExampleAgentPlugin.class);
         final AgentRegistry registry = new AgentRegistry();
         final CompletableFuture<ILLMResult> pending = new CompletableFuture<>();
         final AgentService service;

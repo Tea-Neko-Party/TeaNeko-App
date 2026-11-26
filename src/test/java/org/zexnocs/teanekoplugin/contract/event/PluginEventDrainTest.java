@@ -1,14 +1,11 @@
 package org.zexnocs.teanekoplugin.contract.event;
 
-// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
-
-// 2026/11/07：插件归属夹具遵循与生产一致的业务包边界。
-import org.zexnocs.teanekocore.event.*;
-
 import org.junit.jupiter.api.Test;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskResult;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
+import org.zexnocs.teanekocore.event.AbstractEvent;
+import org.zexnocs.teanekocore.event.EventService;
 import org.zexnocs.teanekocore.event.core.EventHandler;
 import org.zexnocs.teanekocore.event.core.EventHandlerScanner;
 import org.zexnocs.teanekocore.event.core.EventListener;
@@ -22,6 +19,7 @@ import org.zexnocs.teanekocore.plugin.PluginOwned;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,10 +29,16 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+
+// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
+// 2026/11/07：插件归属夹具遵循与生产一致的业务包边界。
 
 /**
  * 验证插件事件占用覆盖真实业务，异步监听完成前不得封闭业务登记。
@@ -97,8 +101,7 @@ class PluginEventDrainTest {
      * @version 4.9.0-l
      */
     private static final class Fixture {
-        private final PluginRegistry plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("event-test", "1", 1, Set.of())));
+        private final PluginRegistry plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("event-test", "1", 1, Set.of())));
         private final List<Runnable> queued = new ArrayList<>();
         private final EventService events;
 

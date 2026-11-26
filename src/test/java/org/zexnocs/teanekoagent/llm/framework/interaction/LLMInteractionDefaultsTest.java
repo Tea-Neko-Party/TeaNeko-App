@@ -7,7 +7,6 @@ package org.zexnocs.teanekoagent.llm.framework.interaction;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
-// 2026/11/05：交互测试沿用迁入 configuration 包的真实装配。
 import org.zexnocs.teanekoagent.llm.configuration.LLMInteractionConfig;
 import org.zexnocs.teanekoagent.llm.configuration.SpringLLMInteractionDefaults;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
@@ -27,8 +26,21 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+// 2026/11/05：交互测试沿用迁入 configuration 包的真实装配。
 
 /**
  * 不启动应用或数据库，验证配置懒加载、脱敏错误、显式覆盖及借用资源装配。
@@ -53,20 +65,28 @@ class LLMInteractionDefaultsTest {
     /** 2026/11/07：真实 Spring 工厂可仅用模型端口与 Core 资源装配，不要求 Agent 观察服务。 */
     @Test
     void springAssemblyDoesNotRequireAnAgentObserver() {
+        var defaults = mock(ILLMInteractionDefaults.class);
+        var worker = mock(ExecutorService.class);
+        var scheduler = mock(ScheduledExecutorService.class);
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ILLMModelService.class, () -> mock(ILLMModelService.class));
-            context.registerBean(ILLMInteractionDefaults.class, () -> mock(ILLMInteractionDefaults.class));
+            context.getBeanFactory().registerSingleton("defaults", defaults);
             context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             context.registerBean(org.zexnocs.teanekocore.logger.ILogger.class,
                     () -> mock(org.zexnocs.teanekocore.logger.ILogger.class));
-            context.registerBean("virtualExecutor", ExecutorService.class, () -> mock(ExecutorService.class));
-            context.registerBean("taskExecutor", ScheduledExecutorService.class, () -> mock(ScheduledExecutorService.class));
+            context.getBeanFactory().registerSingleton("virtualExecutor", worker);
+            context.getBeanFactory().registerSingleton("taskExecutor", scheduler);
             context.register(LLMInteractionConfig.class);
             context.refresh();
 
             assertInstanceOf(LLMInteractionService.class, context.getBean(ILLMInteractionService.class));
             assertTrue(context.getBeansOfType(ILLMInteractionObserver.class).isEmpty());
+            verify(defaults, never()).resolve();
         }
+        verify(worker, never()).shutdown();
+        verify(scheduler, never()).shutdown();
+        verify(worker, never()).close();
+        verify(scheduler, never()).close();
     }
 
     /** 验证缺失字段采用默认值，后续调用读取新配置但不改变旧快照。 */
@@ -120,18 +140,6 @@ class LLMInteractionDefaultsTest {
             parent.cancel();
             assertEquals(LLMInteractionResult.Status.CANCELLED, pending.toCompletableFuture().join().status());
         }
-    }
-
-    /** 验证 Spring 工厂只装配既有执行器，不读取默认配置或关闭借用资源。 */
-    @Test void assemblyDoesNotReadDefaultsOrOwnThreadPools() {
-        var models = mock(ILLMModelService.class);
-        var defaults = mock(ILLMInteractionDefaults.class);
-        var executor = mock(ExecutorService.class);
-        var scheduler = mock(ScheduledExecutorService.class);
-        var estimator = mock(ILLMTokenEstimator.class);
-        assertInstanceOf(LLMInteractionService.class,
-                new LLMInteractionConfig().llmInteractionService(models, defaults, executor, scheduler, estimator));
-        verifyNoInteractions(models, defaults, executor, scheduler, estimator);
     }
 
     /** 验证可选 token 配置支持长整数、零额度和负数拒绝，缺省保持未声明。 */

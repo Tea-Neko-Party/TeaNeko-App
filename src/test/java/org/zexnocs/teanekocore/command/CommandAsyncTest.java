@@ -372,7 +372,7 @@ public class CommandAsyncTest {
             doReturn(registry).when(beans).getBeansWithAnnotation(Command.class);
             when(beans.getBeanClass(any())).thenAnswer(invocation -> invocation.getArgument(0).getClass());
             scanner = new CommandScanner(logger, beans);
-            scanner._scan();
+            scanner.init();
             when(scopes.inScope(any(Command.class), any(DefaultCommand.class), any())).thenReturn(true);
             when(scopes.inScope(any(Command.class), any(SubCommand.class), any())).thenReturn(true);
             when(permissions.hasPermission(any(Command.class), any(DefaultCommand.class), any())).thenReturn(true);

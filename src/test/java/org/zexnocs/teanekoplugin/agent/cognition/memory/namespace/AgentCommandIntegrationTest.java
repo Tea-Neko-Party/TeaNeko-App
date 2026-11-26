@@ -1,5 +1,9 @@
 package org.zexnocs.teanekoplugin.agent.cognition.memory.namespace;
 
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -116,9 +120,7 @@ import org.zexnocs.teanekocore.event.interfaces.IEventService;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.framework.pair.HashPair;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.plugin.HostCapability;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
@@ -283,7 +285,7 @@ class AgentCommandIntegrationTest {
             when(users.getOrCreate(any(), anyString())).thenReturn(TaskFuture.fromStage(h.logger, "网页测试身份",
                     CompletableFuture.completedStage(UUID.randomUUID())));
             context.registerBean(ILogger.class, () -> h.logger);
-            context.registerBean(PluginRegistry.class, () -> new PluginRegistry(List.of()));
+            context.registerBean(PluginRegistry.class, () -> PluginRegistries.enabled());
             context.registerBean(PluginAccess.class, () -> new PluginAccess(context.getBean(PluginRegistry.class)));
             context.registerBean(IEventService.class, () -> spy(new EventService(h.logger,
                     context.getBean(EventHandlerScanner.class), tasks)));
@@ -376,6 +378,7 @@ class AgentCommandIntegrationTest {
      * @version 4.9.0-l
      */
     private final class Harness implements AutoCloseable {
+        private final PluginRegistry cognition = PluginRegistries.enabled(CognitionPlugin.class);
         final NamespaceDatabaseFixture db = new NamespaceDatabaseFixture();
         // 2026/11/03：原入口集成用例同时验证实际平台发送账本，不另造网关夹具。
         final org.zexnocs.teanekoplugin.agent.cognition.memory.history.AgentDeliveryService delivery = new org.zexnocs.teanekoplugin.agent.cognition.memory.history.AgentDeliveryService(
@@ -418,9 +421,7 @@ class AgentCommandIntegrationTest {
                         org.zexnocs.teanekoplugin.agent.expression.expression.TextReplyHandler.class, org.zexnocs.teanekoplugin.agent.expression.expression.ImageReplyHandler.class);
                 beans.refresh(); beans.getBeanFactory().registerSingleton("receipts", delivery);
                 runtime = new org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionRuntime(new org.zexnocs.teanekoplugin.agent.expression.expression.ReplyExtensionRegistry(
-                        new org.zexnocs.teanekocore.utils.scanner.BeanScanner(beans, logger), new PluginRegistry(List.of(
-                                () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin.class)::descriptor))), org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionSettings::defaults,
+                        new org.zexnocs.teanekocore.utils.scanner.BeanScanner(beans, logger), PluginRegistries.enabled(ExpressionPlugin.class)), org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionSettings::defaults,
                         scope -> registered.get() && config.isEnabled() && AgentComponentFixtures.flag(config, "expression", "expressionEnabled", true), db.mapper);
                 replies = new org.zexnocs.teanekoagent.runtime.delivery.ReplyCoordinator(workers, timers, Clock.systemUTC(), runtime::settings);
                 sending = new org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionDelivery(runtime, replies, beans.getBeanProvider(org.zexnocs.teanekoagent.runtime.delivery.IAgentDeliveryLedger.class));
@@ -493,7 +494,7 @@ class AgentCommandIntegrationTest {
         Harness(boolean realPersonality, boolean platformFeatures, boolean expressions) throws Exception {
             AgentComponentFixtures.set(config, "command", "commandToolsEnabled", true);
             IAgentScopePolicyPort scopes = ignored -> registered.get() ? new AgentScopePolicy(true, config.isEnabled(), AgentScopePolicy.Mode.ACTIVE) : AgentScopePolicy.unregistered();
-            references = new StoreAgentMemoryReferences(scopes, bindingStore, namespaces, workers);
+            references = new StoreAgentMemoryReferences(scopes, bindingStore, namespaces, cognition, workers);
             var runtime = new AgentRuntimeSnapshot(new LLMModelOptionsSnapshot(LLMModelOptions.builder().provider("test").model("离线模型").maxTokens(1000).build()),
                     platformFeatures ? new ModelCapabilities(Set.of(LLMMessageRole.USER, LLMMessageRole.ASSISTANT), Set.of(LLMImageDetail.AUTO))
                             : ModelCapabilities.textOnly(), LLMInteractionSettings.defaults());
@@ -1148,7 +1149,7 @@ class AgentCommandIntegrationTest {
      * @return 实际平台采集服务
      */
     private PlatformHistoryCapture capture(Harness h) {
-        var capture = new PlatformHistoryCapture(AgentComponentFixtures.access(h.configs, new AgentScopeConfigManager()), h.references, h.personalities, h.history, h.attempts, h.timers);
+        var capture = new PlatformHistoryCapture(AgentComponentFixtures.access(h.configs, new AgentScopeConfigManager()), h.references, h.personalities, h.history, h.attempts, h.cognition, h.timers);
         capture.start();
         return capture;
     }
@@ -1410,7 +1411,11 @@ class AgentCommandIntegrationTest {
             var corrected = correction.send(h.source("管理员", CommandPermission.OWNER, "自然交流"), "speaking detail").asStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
             assertTrue(corrected.isSuccess()); assertTrue(Objects.requireNonNull(corrected.getResult()).added());
             try (var parent = org.zexnocs.teanekocore.actuator.execution.ExecutionControl.create()) {
-                parent.cancel(); assertFalse(chat.send(h.source("甲", CommandPermission.MEMBER, "父请求已停止"), parent).asStage().toCompletableFuture().join().isSuccess());
+                parent.cancel();
+                var stopped = chat.send(h.source("甲", CommandPermission.MEMBER, "父请求已停止"), parent)
+                        .asStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+                assertFalse(stopped.isSuccess());
+                assertEquals("STOPPED", Objects.requireNonNull(stopped.getResult()).status());
             }
             h.config.setEnabled(false);
             assertFalse(memory.send(h.source("甲", CommandPermission.MEMBER, "请记住：不应写入")).asStage().toCompletableFuture().join().isSuccess());
@@ -1476,9 +1481,7 @@ class AgentCommandIntegrationTest {
         if (!(h.personalities instanceof org.zexnocs.teanekoplugin.agent.cognition.personality.IPersonalityLearningTarget learning)) {
             throw new IllegalStateException("本用例需要已装配的人格候选夹具。");
         }
-        var plugins = new PluginRegistry(List.of(PluginDeclarationScanner.declaration(
-                org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin.class)::descriptor),
-                List.of(new HostCapability("teaneko.agent", "1", Set.of())));
+        var plugins = PluginRegistries.enabled(CognitionPlugin.class);
         var operations = new AgentClientOperationRegistry(List.of(conversation, new MemoryWriteOperation(access),
                 new PersonalityCorrectionOperation(h.personalities, Optional.of(learning))), new PluginAccess(plugins));
         return new org.zexnocs.teanekoclient.agent.service.AgentOperations(

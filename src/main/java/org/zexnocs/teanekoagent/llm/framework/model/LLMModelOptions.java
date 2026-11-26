@@ -13,6 +13,7 @@ import org.zexnocs.teanekoagent.llm.framework.model.interfaces.LLMResponseFormat
 import org.zexnocs.teanekoagent.llm.framework.structured.LLMJsonSchema;
 import org.zexnocs.teanekoagent.llm.framework.tool.interfaces.ILLMTool;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +30,7 @@ import java.util.Optional;
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
  * <br>2026/11/10：保存可选图片能力声明并纳入参数合并。
+ * <br>2026/11/21：集中处理各模型协议共有字段的复制和覆盖。
  *
  * @author zExNocs
  * @date 2026/05/15
@@ -169,6 +171,35 @@ public class LLMModelOptions implements ILLMModelOptions {
         return Optional.ofNullable(imageInput);
     }
 
+    /** 将已设置的通用选项复制到供应商请求副本，并单独复制元数据。 */
+    protected static void copyCommonOptions(LLMModelOptions target, @Nullable ILLMModelOptions source) {
+        if (source != null) {
+            copyCommonValues(target, source);
+            source.findMetadata().ifPresent(metadata -> target.setMetadata(new LinkedHashMap<>(metadata)));
+        }
+    }
+
+    /** 只覆盖源中显式给出的字段，元数据按各协议既有规则合并。 */
+    protected static void copyCommonValues(LLMModelOptions target, ILLMModelOptions source) {
+        source.findProvider().ifPresent(target::setProvider);
+        source.findModel().ifPresent(target::setModel);
+        source.findImageInput().ifPresent(target::setImageInput);
+        source.findThinking().ifPresent(target::setThinking);
+        source.findMaxTokens().ifPresent(target::setMaxTokens);
+        source.findContextWindow().ifPresent(target::setContextWindow);
+        source.findFrequencyPenalty().ifPresent(target::setFrequencyPenalty);
+        source.findTemperature().ifPresent(target::setTemperature);
+        source.findTopP().ifPresent(target::setTopP);
+        source.findPresencePenalty().ifPresent(target::setPresencePenalty);
+        source.findResponseFormat().ifPresent(target::setResponseFormat);
+        source.findResponseSchema().ifPresent(target::setResponseSchema);
+        source.findStopWords().ifPresent(target::setStopWords);
+        source.findStream().ifPresent(target::setStream);
+        source.findTools().ifPresent(target::setTools);
+        source.findToolChoice().ifPresent(target::setToolChoice);
+        source.findLogprobs().ifPresent(target::setLogprobs);
+    }
+
     /**
      * 创建一个不包含任何显式参数的 options。
      *
@@ -192,29 +223,10 @@ public class LLMModelOptions implements ILLMModelOptions {
         if (options instanceof LLMModelOptions standardOptions) {
             return standardOptions.toBuilder().build();
         }
-        return builder()
-                .provider(options.findProvider().orElse(null))
-                .model(options.findModel().orElse(null))
-                // 2026/11/10：复制及合并保留显式图片输入声明。
-                .imageInput(options.findImageInput().orElse(null))
-                .thinking(options.findThinking().orElse(null))
-                .maxTokens(options.findMaxTokens().orElse(null))
-                // 2026/11/04：通用接口复制保留不可变的模型上下文声明。
-                .contextWindow(options.findContextWindow().orElse(null))
-                .frequencyPenalty(options.findFrequencyPenalty().orElse(null))
-                .temperature(options.findTemperature().orElse(null))
-                .topP(options.findTopP().orElse(null))
-                .presencePenalty(options.findPresencePenalty().orElse(null))
-                .responseFormat(options.findResponseFormat().orElse(LLMResponseFormat.TEXT))
-                // 2026/11/06：任意接口实现复制时保留结构合同。
-                .responseSchema(options.findResponseSchema().orElse(null))
-                .stopWords(options.findStopWords().orElse(null))
-                .stream(options.findStream().orElse(null))
-                .tools(options.findTools().orElse(null))
-                .toolChoice(options.findToolChoice().orElse(null))
-                .logprobs(options.findLogprobs().orElse(null))
-                .metadata(options.findMetadata().orElse(Map.of()))
-                .build();
+        var result = empty();
+        copyCommonValues(result, options);
+        result.setMetadata(options.findMetadata().orElse(Map.of()));
+        return result;
     }
 
     /**
@@ -246,34 +258,14 @@ public class LLMModelOptions implements ILLMModelOptions {
         if (overrides == null) {
             return base;
         }
-        var metadata = new java.util.LinkedHashMap<String, Object>();
+        var metadata = new LinkedHashMap<String, Object>();
         if (base.metadata != null) {
             metadata.putAll(base.metadata);
         }
         overrides.findMetadata().ifPresent(metadata::putAll);
-        return base.toBuilder()
-                .provider(overrides.findProvider().orElse(base.provider))
-                .model(overrides.findModel().orElse(base.model))
-                // 2026/11/10：复制及合并保留显式图片输入声明。
-                .imageInput(overrides.findImageInput().orElse(base.imageInput))
-                .thinking(overrides.findThinking().orElse(base.thinking))
-                .maxTokens(overrides.findMaxTokens().orElse(base.maxTokens))
-                // 2026/11/04：只有显式上下文覆盖才替换原模型策略。
-                .contextWindow(overrides.findContextWindow().orElse(base.contextWindow))
-                .frequencyPenalty(overrides.findFrequencyPenalty().orElse(base.frequencyPenalty))
-                .temperature(overrides.findTemperature().orElse(base.temperature))
-                .topP(overrides.findTopP().orElse(base.topP))
-                .presencePenalty(overrides.findPresencePenalty().orElse(base.presencePenalty))
-                .responseFormat(overrides.findResponseFormat().orElse(base.responseFormat))
-                // 2026/11/06：请求结构覆盖不能被模型默认选项丢弃。
-                .responseSchema(overrides.findResponseSchema().orElse(base.responseSchema))
-                .stopWords(overrides.findStopWords().orElse(base.stopWords))
-                .stream(overrides.findStream().orElse(base.stream))
-                .tools(overrides.findTools().orElse(base.tools))
-                .toolChoice(overrides.findToolChoice().orElse(base.toolChoice))
-                .logprobs(overrides.findLogprobs().orElse(base.logprobs))
-                .metadata(new java.util.LinkedHashMap<>(metadata))
-                .build();
+        copyCommonValues(base, overrides);
+        base.setMetadata(metadata);
+        return base;
     }
 
     /**

@@ -1,36 +1,26 @@
 package org.zexnocs.teanekoplugin.agent.cognition.integration.message;
 
-import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
-
-// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
-
-// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
-
-import org.zexnocs.teanekoagent.integration.message.IPlatformHistoryCapture;
-import org.zexnocs.teanekoagent.integration.message.NativeMessageInput;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
-import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
-import org.zexnocs.teanekocore.plugin.PluginOwned;
-import org.zexnocs.teanekoplugin.support.PluginModelScope;
-import org.springframework.beans.factory.annotation.Autowired;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
+import org.zexnocs.teanekoagent.integration.message.IPlatformHistoryCapture;
+import org.zexnocs.teanekoagent.integration.message.NativeMessageInput;
+import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
+import org.zexnocs.teanekoagent.runtime.operation.AgentOperationReceipt;
+import org.zexnocs.teanekoagent.runtime.operation.IAgentOperationStore;
+import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
+import org.zexnocs.teanekocore.actuator.execution.ResourceBudget;
+import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
+import org.zexnocs.teanekocore.plugin.PluginOwned;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.history.HistoryContext;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.history.HistoryMessage;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.history.IConversationHistory;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
 import org.zexnocs.teanekoplugin.agent.cognition.personality.IAgentPersonalitySource;
-import org.zexnocs.teanekoagent.runtime.operation.AgentOperationReceipt;
-import org.zexnocs.teanekoagent.runtime.operation.IAgentOperationStore;
-import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
-import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
-import org.zexnocs.teanekocore.actuator.execution.ResourceBudget;
-import org.zexnocs.teanekocore.utils.StableDigest;
+import org.zexnocs.teanekoplugin.support.PluginModelScope;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -41,6 +31,10 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ScheduledExecutorService;
 
+// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
+// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
+
 /**
  * 原生旁观文本采集，独立于触发和模型，固定引用后不刷新成新空间或新人格重试。
  * <br>2026/11/04：校正 @since 为首次引入版本。
@@ -49,17 +43,18 @@ import java.util.concurrent.ScheduledExecutorService;
  * <br>2026/11/07：由认知插件拥有采集控制与排空，在写入前复核启用代次。
  *
  * <br>2026/11/07：业务参数由所属组件解释，实时复核装配与插件资格。
+ * <br>2026/11/21：入站和异步采集共用已注入的插件目录和代次。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 @PluginOwned("agent.cognition")
 public final class PlatformHistoryCapture implements IPlatformHistoryCapture, IPluginLifecycle {
     private final PluginModelScope work = new PluginModelScope();
-    private @Nullable PluginRegistry plugins;
+    private final PluginRegistry plugins;
     private final AgentComponentAccess components;
     private final IAgentMemoryReferences references;
     private final IAgentPersonalitySource personalities;
@@ -74,26 +69,19 @@ public final class PlatformHistoryCapture implements IPlatformHistoryCapture, IP
      * @param personalities 原人格边界
      * @param history 原历史服务
      * @param attempts 原持久化防重
+     * @param plugins 认知插件运行目录
      * @param scheduler 借用时限设施
      */
     public PlatformHistoryCapture(AgentComponentAccess components, IAgentMemoryReferences references,
             IAgentPersonalitySource personalities, IConversationHistory history, IAgentOperationStore attempts,
-            @Qualifier("taskExecutor") ScheduledExecutorService scheduler) {
+            PluginRegistry plugins, @Qualifier("taskExecutor") ScheduledExecutorService scheduler) {
+        this.plugins = plugins;
         this.components = components;
         this.references = references;
         this.personalities = personalities;
         this.history = history;
         this.attempts = attempts;
         this.scheduler = scheduler;
-    }
-
-    /**
-     * 安装运行期插件代次校验，独立测试宿主可不提供注册表。
-     * @param plugins 真实插件目录
-     */
-    @Autowired(required = false)
-    public void installPlugins(PluginRegistry plugins) {
-        this.plugins = plugins;
     }
 
     /** @return 本采集服务所属插件。 */
@@ -129,14 +117,14 @@ public final class PlatformHistoryCapture implements IPlatformHistoryCapture, IP
      */
     @Override
     public CompletionStage<Capture> capture(ITeaNekoMessageData data, NativeMessageInput input) {
-        if (!work.active() || plugins != null && !plugins.isEnabled(pluginId())) {
+        if (!work.active() || !plugins.isEnabled(pluginId())) {
             return CompletableFuture.completedStage(new Capture(null, true));
         }
         var clock = Clock.systemUTC();
         var control = ExecutionControl.withDeadline(new ResourceBudget(Map.of()),
                 clock.instant().plusSeconds(30), clock, scheduler);
         try {
-            var token = plugins == null ? null : plugins.capture(pluginId());
+            var token = plugins.capture(pluginId());
             return work.execute(control, child -> captureActive(data, input, child, token))
                     .whenComplete((result, failure) -> control.close());
         } catch (RuntimeException failure) {
@@ -154,7 +142,7 @@ public final class PlatformHistoryCapture implements IPlatformHistoryCapture, IP
      * @return 真实采集完成阶段
      */
     private CompletionStage<Capture> captureActive(ITeaNekoMessageData data, NativeMessageInput input,
-            ExecutionControl control, PluginRegistry.@Nullable Token token) {
+            ExecutionControl control, PluginRegistry.Token token) {
         check(control, token);
         var actor = NativeMessageSources.actor(data);
         var parameters = components.settings(actor.scope(), "memory").orElse(null);
@@ -199,10 +187,8 @@ public final class PlatformHistoryCapture implements IPlatformHistoryCapture, IP
      * @param control 自有执行控制
      * @param token 原插件代次
      */
-    private void check(ExecutionControl control, PluginRegistry.@Nullable Token token) {
+    private void check(ExecutionControl control, PluginRegistry.Token token) {
         control.checkActive();
-        if (plugins != null && token != null) {
-            plugins.check(token);
-        }
+        plugins.check(token);
     }
 }

@@ -81,6 +81,8 @@ config.enabled = false;
 fileConfigService.write(config);
 ```
 
+写入须使用最近一次加载的当前对象。文件已被外部修改或对象已被重载替换时，写入会报告版本冲突；重新读取并核对修改后再提交。
+
 对应文件路径：
 
 ```markdown

@@ -26,11 +26,12 @@ import java.util.Optional;
  * <br>2026/11/06：专用参数复制保留输出 Schema。
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
+ * <br>2026/11/21：与兼容协议共用基础选项，保留显式图片能力。
  *
  * @author zExNocs
  * @date 2026/06/10
  * @since 4.4.1
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Getter
 @Setter
@@ -302,47 +303,6 @@ public class OpenAIModelOptions extends LLMModelOptions {
     @Override
     public Optional<Map<String, Object>> findMetadata() {
         return Optional.of(getMetadata());
-    }
-
-    /**
-     * 复制通用 options 和 metadata。
-     *
-     * @param target 目标 OpenAI options
-     * @param source 源 options
-     */
-    private static void copyCommonOptions(OpenAIModelOptions target, @Nullable ILLMModelOptions source) {
-        if (source == null) {
-            return;
-        }
-        copyCommonValues(target, source);
-        source.findMetadata().ifPresent(metadata -> target.setMetadata(new LinkedHashMap<>(metadata)));
-    }
-
-    /**
-     * 复制通用 options 字段。
-     *
-     * @param target 目标 OpenAI options
-     * @param source 源 options
-     */
-    private static void copyCommonValues(OpenAIModelOptions target, ILLMModelOptions source) {
-        source.findProvider().ifPresent(target::setProvider);
-        source.findModel().ifPresent(target::setModel);
-        source.findThinking().ifPresent(target::setThinking);
-        source.findMaxTokens().ifPresent(target::setMaxTokens);
-        // 2026/11/04：供应商参数转换继续保留本地上下文准入快照。
-        source.findContextWindow().ifPresent(target::setContextWindow);
-        source.findFrequencyPenalty().ifPresent(target::setFrequencyPenalty);
-        source.findTemperature().ifPresent(target::setTemperature);
-        source.findTopP().ifPresent(target::setTopP);
-        source.findPresencePenalty().ifPresent(target::setPresencePenalty);
-        source.findResponseFormat().ifPresent(target::setResponseFormat);
-        // 2026/11/06：供应商参数副本保留统一输出结构。
-        source.findResponseSchema().ifPresent(target::setResponseSchema);
-        source.findStopWords().ifPresent(target::setStopWords);
-        source.findStream().ifPresent(target::setStream);
-        source.findTools().ifPresent(target::setTools);
-        source.findToolChoice().ifPresent(target::setToolChoice);
-        source.findLogprobs().ifPresent(target::setLogprobs);
     }
 
     /**

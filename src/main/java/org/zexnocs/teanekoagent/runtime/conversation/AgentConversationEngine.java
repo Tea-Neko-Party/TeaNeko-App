@@ -42,12 +42,13 @@ import java.util.Map;
  *
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：认知业务与宿主生命周期解耦，保留原身份、事务及异步完成边界。
+ * <br>2026/11/21：会话准备显式接收预算，完成轮次由真实提交方写入窗口。
  *
  *
  * @author zExNocs
  * @date 2026/10/30
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public final class AgentConversationEngine {
     private final LLMMessageCodec codec;
@@ -83,20 +84,6 @@ public final class AgentConversationEngine {
             for (int i = 0; i < data.length(); i++) { char value = data.charAt(i); digest.update((byte) (value >>> 8)); digest.update((byte) value); }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException ignored) { throw new IllegalStateException("运行环境缺失标准输入摘要算法。"); }
-    }
-
-    /**
-     * 出队时读取有效窗口，按完整轮次收缩历史，并为新用户输入绑定稳定 UUID 名称。
-     * @param original 原始新增输入，不应包含邮箱已有历史
-     * @param stamp 邮箱认可的会话代次
-     * @param window 当前成功窗口
-     * @param options 本轮固定策略
-     * @return 实际调用输入与提交所需的不可变数据
-     * @throws InputTooLargeException 当新增输入自身已经超限时
-     */
-    public Prepared prepare(AgentRunRequest original, AgentConversationStamp stamp, AgentConversationWindow window,
-            AgentConversationOptions options) {
-        return prepare(original, stamp, window, options, 0);
     }
 
     /**
@@ -136,17 +123,6 @@ public final class AgentConversationEngine {
                 - codec.signature(probe).bytes();
     }
 
-    /**
-     * 仅为完整成功结果生成窗口补丁，分别复核实际模型输入与原始输入，再只保留本轮正常增量。
-     * @param prepared 本轮固定装配数据
-     * @param result 已校验请求身份的结果
-     * @return 成功窗口；非成功结果为空
-     * @throws IllegalArgumentException 当结果缺失输入前缀、工具配对或最终候选不一致时
-     */
-    public @Nullable AgentConversationWindow complete(Prepared prepared, AgentRunResult result) {
-        var turn = completedTurn(prepared, result);
-        return turn == null ? null : prepared.window().append(turn, prepared.options());
-    }
     /**
      * 只生成通过原协议验证的成功轮次，供窗口提交和后台摘要共同使用。
      * 2026/11/03：原始模型链、最后语义答案与冻结表达计划分别核验。

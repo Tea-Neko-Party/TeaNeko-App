@@ -2,34 +2,33 @@ package org.zexnocs.teanekocore.command;
 
 import lombok.Builder;
 import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.command.api.Command;
 import org.zexnocs.teanekocore.command.api.SubCommand;
 import org.zexnocs.teanekocore.framework.description.Description;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 
-import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 指令描述扫描器。
+ * <br>2026/11/21：仅在重扫成功后发布完整目录。
  *
  * @see Command
  * @see Description
  * @author zExNocs
  * @date 2026/02/18
  * @since 4.0.0
+ * @version 4.9.1-l
  */
 @Service("descriptionScanner")
-public class CommandDescriptionScanner extends AbstractScanner {
+public class CommandDescriptionScanner extends SnapshotScanner<Map<Command, CommandDescriptionScanner.DescriptionMapData>> {
     /// command scanner
     private final CommandScanner commandScanner;
-
-    /// 指令描述数据map
-    private final Map<Command, DescriptionMapData> descriptionDataMap = new ConcurrentHashMap<>();
 
     /// 修改优先级
     @Override
@@ -43,27 +42,27 @@ public class CommandDescriptionScanner extends AbstractScanner {
     }
 
     @Override
-    protected synchronized void _scan() {
+    protected Map<Command, DescriptionMapData> scanSnapshot() {
+        var descriptions = new HashMap<Command, DescriptionMapData>();
         // 获取所有前缀指令集
         var commandMap = commandScanner.getPrefixCommandMap();
-        for(var data: commandMap.values()) {
+        for (var data : commandMap.values()) {
             var defaultCommandMethod = data.getDefaultCommandMethod();
             var defaultCommandDescription = defaultCommandMethod == null ? null : defaultCommandMethod.getAnnotation(Description.class);
-            descriptionDataMap.put(data.getCommandAnnotation(), DescriptionMapData.builder()
-                    .commandDescription(data.getCommand().getClass().getAnnotation(Description.class))
-                    .subCommandDescriptionMap(getSubCommandDescriptionConcurrentHashMap(data))
+            var subcommands = new HashMap<SubCommand, Description>();
+            for (var sub : data.getSubCommandMap().values()) {
+                var description = sub.getSecond().getAnnotation(Description.class);
+                if (description != null) {
+                    subcommands.put(sub.getFirst(), description);
+                }
+            }
+            descriptions.put(data.getCommandAnnotation(), DescriptionMapData.builder()
+                    .commandDescription(data.getDescription())
+                    .subCommandDescriptionMap(Map.copyOf(subcommands))
                     .defaultCommandDescription(defaultCommandDescription)
                     .build());
         }
-    }
-
-    /**
-     * 清理原始数据的方法。
-     *
-     */
-    @Override
-    protected void _clear() {
-        descriptionDataMap.clear();
+        return Map.copyOf(descriptions);
     }
 
     /**
@@ -71,11 +70,11 @@ public class CommandDescriptionScanner extends AbstractScanner {
      * @param command 指令
      * @return 指令描述数据
      */
-    public DescriptionMapData getDescriptionData(Command command) {
-        if(command == null) {
+    public @Nullable DescriptionMapData getDescriptionData(@Nullable Command command) {
+        if (command == null) {
             return null;
         }
-        return descriptionDataMap.get(command);
+        return snapshot().get(command);
     }
 
     /**
@@ -83,25 +82,7 @@ public class CommandDescriptionScanner extends AbstractScanner {
      * @return keySet
      */
     public Set<Command> getDescriptionDataKeySet() {
-        return descriptionDataMap.keySet();
-    }
-
-    /**
-     * 构造子指令描述map
-     * @param data 指令数据
-     * @return 子指令描述map
-     */
-    private static ConcurrentHashMap<SubCommand, Description> getSubCommandDescriptionConcurrentHashMap(CommandMapData data) {
-        var subCommandDescriptionMap = new ConcurrentHashMap<SubCommand, Description>();
-        for(var subCommandPair: data.getSubCommandMap().values()) {
-            SubCommand subCommand = subCommandPair.getFirst();
-            Method method = subCommandPair.getSecond();
-            var subCommandDescription = method.getAnnotation(Description.class);
-            if (subCommandDescription != null) {
-                subCommandDescriptionMap.put(subCommand, subCommandDescription);
-            }
-        }
-        return subCommandDescriptionMap;
+        return snapshot().keySet();
     }
 
     @Builder

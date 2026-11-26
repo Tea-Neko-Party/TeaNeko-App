@@ -10,6 +10,7 @@ import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfig;
 import org.zexnocs.teanekoagent.llm.file_config.interfaces.ILLMFileConfigService;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
 import org.zexnocs.teanekoagent.llm.framework.input.interfaces.ILLMPrompt;
@@ -140,6 +141,7 @@ class LLMJsonProtocolTest {
         when(model.getModel()).thenReturn("默认模型");
         when(model.getBaseOptions()).thenReturn(LLMModelOptions.builder().provider("route").model("默认模型").maxTokens(2048).build());
         when(model.getJsonOutputSupport(any())).thenReturn(LLMJsonSupport.SCHEMA);
+        when(files.getConfig()).thenReturn(new LLMModelFileConfig());
         when(files.getDefaultOptions(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(scanner.getBeansWithAnnotationAndInterface(LLMModel.class, ILLMModel.class))
                 .thenReturn(Map.of("模型", IndependentPair.of(annotation, model)));

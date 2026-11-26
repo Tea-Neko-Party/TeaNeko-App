@@ -10,7 +10,13 @@ import org.zexnocs.teanekocore.utils.StableDigest;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -37,15 +43,7 @@ public final class ConsoleOperationStore {
      */
     @Autowired
     public ConsoleOperationStore(IEasyDataService data, ObjectMapper mapper) {
-        this(data.getEasyDataFor(GeneralEasyDataObject.class, "web.console.v1", "operations"), mapper);
-    }
-
-    /**
-     * @param dto 宿主固定域 DTO，测试可借原事务夹具
-     * @param mapper 原转换器
-     */
-    public ConsoleOperationStore(IEasyDataDto dto, ObjectMapper mapper) {
-        this.dto = dto;
+        this.dto = data.getEasyDataFor(GeneralEasyDataObject.class, "web.console.v1", "operations");
         this.mapper = mapper;
     }
 

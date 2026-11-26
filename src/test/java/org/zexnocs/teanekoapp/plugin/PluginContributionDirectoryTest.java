@@ -5,6 +5,7 @@ package org.zexnocs.teanekoapp.plugin;
 import org.junit.jupiter.api.Test;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
 import java.util.Set;
@@ -70,6 +71,6 @@ class PluginContributionDirectoryTest {
 
     /** @return 没有生命周期资源的隔离插件目录 */
     private static PluginRegistry plugins() {
-        return new PluginRegistry(List.of(() -> new PluginDescriptor("sample.plugin", "1", 1, Set.of())));
+        return PluginRegistries.enabled(List.of(new PluginDescriptor("sample.plugin", "1", 1, Set.of())));
     }
 }

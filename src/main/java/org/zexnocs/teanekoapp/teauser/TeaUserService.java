@@ -10,6 +10,7 @@ import org.zexnocs.teanekoapp.teauser.interfaces.ITeaUserService;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.cache.ConcurrentMapCacheContainer;
 import org.zexnocs.teanekocore.cache.interfaces.ICacheService;
+import org.zexnocs.teanekocore.database.easydata.core.EasyDataLock;
 import org.zexnocs.teanekocore.database.easydata.core.interfaces.IEasyDataDto;
 import org.zexnocs.teanekocore.database.easydata.general.GeneralEasyData;
 import org.zexnocs.teanekocore.framework.pair.HashPair;
@@ -20,13 +21,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 用于根据客户端和平台 ID 获取 TeaUser 的服务类。
+ * <br>2026/11/21：首次登记和损坏值修复沿用数据库的唯一键与版本仲裁，提交后发布反查。
  *
  * @author zExNocs
  * @date 2026/02/27
  * @since 4.0.11
+ * @version 4.9.1-l
  */
 @Service
 public class TeaUserService implements ITeaUserService {
@@ -65,10 +69,7 @@ public class TeaUserService implements ITeaUserService {
             cache.put(cacheKey, userId);
             return uuid;
         } catch (IllegalArgumentException e) {
-            // 如果数据库中的数据不是一个合法的 UUID 字符串，则删除并返回 null
-            target.getTaskConfig("删除非法 UUID 数据")
-                    .remove(userId)
-                    .push();
+            // 交给 getOrCreate 在事务内修复，避免异步删除并发创建的新身份。
             return null;
         }
     }
@@ -84,35 +85,41 @@ public class TeaUserService implements ITeaUserService {
     @Override
     @NonNull
     public TaskFuture<UUID> getOrCreate(ITeaNekoClient client, String userId) {
-        var target = getToTeaUserTarget(client);
-        var uuid = target.get(userId);
-        if (uuid != null) {
-            try {
-                var existingUuid = UUID.fromString(uuid);
-                var resultFuture = new TaskFuture<UUID>(logger,
-                        "成功获取现有 UUID",
-                        new CompletableFuture<>());
-                resultFuture.complete(existingUuid);
-
-                // 添加到缓存中
-                var cacheKey = HashPair.of(client.getClientId(), existingUuid);
-                cache.put(cacheKey, userId);
-
-                return resultFuture;
-            } catch (IllegalArgumentException e) {
-                // 如果数据库中的数据不是一个合法的 UUID 字符串，则与后面一样设置一个新的 UUID
-            }
+        var existing = get(client, userId);
+        if (existing != null) {
+            return new TaskFuture<>(logger, "读取已登记的平台用户", CompletableFuture.completedFuture(existing));
         }
-        return target.getTaskConfig("创建新的 UUID")
-                .set(userId, UUID.randomUUID().toString())
-                .pushWithFuture()
-                .thenApply(r -> {
-                    var currentUUID = UUID.fromString(Objects.requireNonNull(target.get(userId)));
-                    // 添加到缓存中
-                    var cacheKey = HashPair.of(client.getClientId(), currentUUID);
-                    cache.put(cacheKey, userId);
-                    return currentUUID;
-                });
+        var target = getToTeaUserTarget(client);
+        var result = new AtomicReference<UUID>();
+        var task = target.getTaskConfig("登记平台用户身份");
+        task.addTransactionTask(() -> {
+            var transaction = target.atomic();
+            var row = transaction.find(userId, EasyDataLock.NONE);
+            if (row != null) {
+                try {
+                    result.set(UUID.fromString(row.getValue()));
+                    return;
+                } catch (IllegalArgumentException invalidUuid) {
+                    // 损坏行保留原版本参与提交仲裁。
+                }
+            }
+            var candidate = UUID.randomUUID();
+            if (row == null) {
+                row = transaction.create(userId, candidate.toString());
+            } else {
+                row.setValue(candidate.toString());
+            }
+            transaction.save(row);
+            result.set(candidate);
+        });
+        return task.pushWithFuture().thenApply(receipt -> {
+            if (!receipt.isSuccess()) {
+                throw new IllegalStateException("登记平台用户身份失败。");
+            }
+            var committed = Objects.requireNonNull(result.get());
+            cache.put(HashPair.of(client.getClientId(), committed), userId);
+            return committed;
+        });
     }
 
     /**

@@ -90,10 +90,9 @@ const pending = ref<{ room: string; body: Send }>()
 const pendingAdmin = ref<Admin>()
 const pendingUpload = ref<{ room: string; id: string; file: File }>()
 // 2026/11/05：在途请求不等于连接失败，仅失败后显示恢复卡片。
-const pendingFailed = ref(false)
 const receipt = ref<Receipt>()
 const settings = ref<Settings>()
-const namespace = computed(() => settings.value?.fields.find(field => field.name === 'memoryNamespace')?.value || '尚未确认')
+
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -112,8 +111,20 @@ let pullSequence = 0
 let pollController: AbortController | undefined
 // 2026/11/06：沉浸式标题由页面实例声明，宿主无须识别网页聊天的内部状态。
 defineExpose({headingHidden: roomOpen})
-usePageDraft(() => ({dirty: !!text.value.trim() || !!media.value,
-  pending: !!pending.value || !!pendingAdmin.value || !!pendingUpload.value || receipt.value?.status === 'PERSISTED', busy: busy.value}))
+const roomDrafts = new Map<string, {
+  text: string; media: string; reply: string; mention: boolean; sender: string
+  message?: {room: string; body: Send}; upload?: {room: string; id: string; file: File}; admin?: Admin; receipt?: Receipt
+}>()
+function draftState() {
+  const saved = [...roomDrafts.values()]
+  return {
+    dirty: !!(text.value.trim() || media.value || reply.value || saved.some(d => d.text.trim() || d.media || d.reply)),
+    pending: !!(pending.value || pendingAdmin.value || pendingUpload.value || receipt.value?.status === 'PERSISTED'
+      || saved.some(d => d.message || d.upload || d.admin || d.receipt?.status === 'PERSISTED')),
+    busy: busy.value,
+  }
+}
+usePageDraft(draftState)
 useActivePolling(() => props.active && roomOpen.value, () => void poll(), 2000)
 watch(() => props.active, active => { if (!active) pollController?.abort() })
 const base = (id = roomId.value) => `chat/rooms/${encodeURIComponent(id)}`
@@ -225,12 +236,10 @@ async function run(action: () => Promise<void>) {
   if (busy.value) return
   const current = generation
   busy.value = true
-  pendingFailed.value = false
   error.value = ''
   try { await action() }
   catch (failure) {
     if (current !== generation) return
-    pendingFailed.value = !!(pending.value || pendingAdmin.value || pendingUpload.value)
     error.value = failure instanceof Error ? failure.message : '网页聊天请求未完成。'
     if (failure instanceof ApiError && failure.status === 401) emit('expired')
   } finally { if (current === generation) busy.value = false }
@@ -241,6 +250,17 @@ async function refreshHome() {
   const result = await request<Home>('chat/rooms')
   if (current !== generation) return
   home.value = result
+  const remaining = new Set(result.rooms.map(item => item.id))
+  for (const id of roomDrafts.keys()) if (!remaining.has(id)) roomDrafts.delete(id)
+  for (const id of Object.keys(roomPages.value)) if (!remaining.has(id)) delete roomPages.value[id]
+  if (roomId.value && !remaining.has(roomId.value)) {
+    backToRooms()
+    roomId.value = ''; picker.value = ''; messages.value = []
+    text.value = ''; media.value = ''; reply.value = ''; mention.value = false
+    pending.value = undefined; pendingUpload.value = undefined
+    if (pendingAdmin.value?.path !== 'chat/rooms') pendingAdmin.value = undefined
+    receipt.value = undefined; settings.value = undefined; mediaIds.value = []
+  }
   if (!selectedProfiles.value.length && result.profiles.length) selectedProfiles.value = [result.profiles[0]!.id]
   if (room.value && !room.value.members.some(value => value.profile === sender.value)) sender.value = room.value.members[0]?.profile ?? ''
 }
@@ -250,21 +270,6 @@ async function deleteRoom(item: Room) {
   if (!await confirm(`删除“${item.name}”及其全部聊天消息、图片？此操作无法复原。共享记忆与聊天配置不会删除。`, '删除聊天')) return
   await run(async () => {
     await requestEmpty(`chat/rooms/${encodeURIComponent(item.id)}?revision=${item.revision}`, {method: 'DELETE'})
-    if (roomId.value === item.id) {
-      pollController?.abort()
-      roomOpen.value = false
-      roomId.value = ''
-      picker.value = ''
-      messages.value = []
-      text.value = ''
-      media.value = ''
-      reply.value = ''
-      pending.value = undefined
-      pendingUpload.value = undefined
-      receipt.value = undefined
-      emit('roomState', false)
-    }
-    delete roomPages.value[item.id]
     await refreshHome()
   })
 }
@@ -295,8 +300,13 @@ async function pull(signal?: AbortSignal) {
 async function context() {
   if (!room.value) return
   const current = generation
-  const result = await request<Settings>(`clients/web/accounts/web-bot/targets/${encodeURIComponent(roomId.value)}/settings/agent`)
-  if (current === generation) settings.value = result
+  try {
+    const result = await request<Settings>(`clients/web/accounts/web-bot/targets/${encodeURIComponent(roomId.value)}/settings/agent`)
+    if (current === generation) settings.value = result
+  } catch (failure) {
+    if (current === generation) settings.value = undefined
+    throw failure
+  }
 }
 
 async function images() {
@@ -311,12 +321,14 @@ async function refresh() {
 }
 
 async function choose(id: string) {
+  if (busy.value || pendingAdmin.value?.path === 'chat/rooms') return
   if (id === roomId.value) { roomOpen.value = true; roomTab.value = 'messages'; emit('roomState', true); return }
-  if ((pending.value || text.value.trim() || media.value || reply.value || pendingAdmin.value || pendingUpload.value)
-    && !await confirm('当前有草稿或未确认请求。切换只放弃本页草稿，不撤销已受理消息；是否切换？', '放弃并切换')) {
-    picker.value = roomId.value
-    return
+  if (roomId.value && (text.value || media.value || reply.value || pending.value || pendingAdmin.value || pendingUpload.value || receipt.value || mention.value || sender.value !== room.value?.members[0]?.profile)) {
+    roomDrafts.set(roomId.value, {text: text.value, media: media.value, reply: reply.value, mention: mention.value,
+      sender: sender.value, message: pending.value, admin: pendingAdmin.value, upload: pendingUpload.value, receipt: receipt.value})
   }
+  const draft = roomDrafts.get(id)
+  roomDrafts.delete(id)
   generation++
   pollController?.abort()
   busy.value = false
@@ -327,15 +339,17 @@ async function choose(id: string) {
   picker.value = id
   messages.value = []
   cursor.value = 0
-  receipt.value = undefined
-  pending.value = undefined
-  pendingAdmin.value = undefined
-  pendingUpload.value = undefined
-  text.value = ''
-  media.value = ''
-  reply.value = ''
-  mention.value = false
-  sender.value = room.value?.members[0]?.profile ?? ''
+  receipt.value = draft?.receipt
+  pending.value = draft?.message
+  pendingAdmin.value = draft?.admin
+  pendingUpload.value = draft?.upload
+  text.value = draft?.text ?? ''
+  media.value = draft?.media ?? ''
+  reply.value = draft?.reply ?? ''
+  mention.value = draft?.mention ?? false
+  sender.value = room.value?.members.some(member => member.profile === draft?.sender)
+    ? draft!.sender : room.value?.members[0]?.profile ?? ''
+  mediaIds.value = []
   notice.value = ''
   settings.value = undefined
   await run(async () => {
@@ -348,7 +362,7 @@ async function choose(id: string) {
 async function administrative(path: string, body: Admin['body'], action: string) {
   if (blocked.value) return
   const current = generation
-  if (!await confirm(`${action}只作用于网页客户端。聊天中的成员权限与网页登录管理权限分开，确认提交？`, '确认提交')) return
+  if (path.endsWith('/members') && !await confirm(`${action}，确认提交？`, '确认提交')) return
   if (current !== generation || blocked.value) return
   pendingAdmin.value = { path, body, action }
   await run(retryAdmin)
@@ -415,6 +429,7 @@ async function send() {
   if (blocked.value || !room.value || !sender.value || !text.value.trim() && !media.value) return
   await run(async () => {
     await refreshHome()
+    if (!room.value) throw new Error('聊天室已从目录移除。')
     pending.value = { room: roomId.value, body: { operationId: crypto.randomUUID(), profile: sender.value, text: text.value,
       mention: mention.value, reply: reply.value, media: media.value, observedAt: home.value!.observedAt } }
     await deliver()
@@ -539,7 +554,7 @@ async function poll() {
     const original = receipt.value
     if (current === generation && original?.status === 'PERSISTED') {
       const result = await request<Receipt>(`${base()}/operations/${encodeURIComponent(original.operationId)}`, {signal: controller.signal})
-      if (current === generation && receipt.value?.operationId === original.operationId) receipt.value = result
+      if (current === generation && receipt.value?.operationId === original.operationId) receipt.value = chatReceipt(result, original.operationId)
     }
   } catch (failure) {
     if (current !== generation || controller.signal.aborted) return
@@ -552,7 +567,8 @@ async function poll() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (text.value.trim() || media.value || pending.value || pendingAdmin.value || pendingUpload.value) { event.preventDefault(); event.returnValue = '' }
+  const state = draftState()
+  if (state.dirty || state.pending) { event.preventDefault(); event.returnValue = '' }
 }
 
 // 2026/11/05：成员版本变化时刷新指令权限投影，角色切换不留下旧身份的补全结果。
@@ -566,6 +582,7 @@ watch(roomTab, async (tab, previous) => {
     if (failure instanceof ApiError && failure.status === 401) emit('expired')
   }
 })
+watch(roomKind, kind => { if (kind === 'PRIVATE') selectedProfiles.value = selectedProfiles.value.slice(0, 1) })
 watch(text, (value, previous) => {
   completionIndex.value = 0
   completionDismissed.value = false
@@ -586,10 +603,10 @@ onBeforeUnmount(() => { generation++; commandEpoch++; commandController?.abort()
     <ElCard v-if="!roomOpen" shadow="never" class="runtime-card"><div class="editor-heading"><h2>选择聊天室</h2><RefreshButton :disabled="busy" @click="run(refresh)" label="刷新聊天与档案" /></div>
       <!-- 2026/11/04：常驻创建入口，不要求先进入档案管理页。 -->
       <div class="web-room-picker">
-        <div class="editor-actions"><ElButton :disabled="busy || !home" @click="openCreateRoom('PRIVATE')"><ConsoleIcon name="private" /> 创建私聊</ElButton><ElButton :disabled="busy || !home" @click="openCreateRoom('GROUP')"><ConsoleIcon name="group" /> 创建模拟群</ElButton><ElButton @click="profileOpen = true">网页档案</ElButton></div>
+        <div class="editor-actions"><ElButton :disabled="blocked || !home" @click="openCreateRoom('PRIVATE')"><ConsoleIcon name="private" /> 创建私聊</ElButton><ElButton :disabled="blocked || !home" @click="openCreateRoom('GROUP')"><ConsoleIcon name="group" /> 创建模拟群</ElButton><ElButton @click="profileOpen = true">网页档案</ElButton></div>
         <div class="agent-tabs" aria-label="聊天室类型"><button v-for="item in [{id: '', name: '全部'}, {id: 'PRIVATE', name: '私聊'}, {id: 'GROUP', name: '群聊'}]" :key="item.id" :class="{selected: directoryKind === item.id}" @click="directoryKind = item.id">{{ item.name }}</button></div>
         <!-- 2026/11/05：进入与删除是独立按钮，避免嵌套点击。 -->
-        <div class="web-room-grid"><div v-for="item in visibleRooms" :key="item.id" class="web-room-entry"><button class="web-room-card" :disabled="busy" @click="choose(item.id)"><ConsoleIcon :name="item.kind === 'GROUP' ? 'group' : 'private'" /><strong>{{ item.name }}</strong><span class="small muted">{{ item.kind === 'GROUP' ? `${item.members.length} 位成员` : '私聊' }}</span></button><button class="icon-button room-delete" :disabled="blocked" :aria-label="`删除聊天 ${item.name}`" title="删除聊天" @click="deleteRoom(item)"><ConsoleIcon name="trash" /></button></div></div>
+        <div class="web-room-grid"><div v-for="item in visibleRooms" :key="item.id" class="web-room-entry"><button class="web-room-card" :disabled="busy || pendingAdmin?.path === 'chat/rooms'" @click="choose(item.id)"><ConsoleIcon :name="item.kind === 'GROUP' ? 'group' : 'private'" /><strong>{{ item.name }}</strong><span class="small muted">{{ item.kind === 'GROUP' ? `${item.members.length} 位成员` : '私聊' }}</span></button><button class="icon-button room-delete" :disabled="blocked" :aria-label="`删除聊天 ${item.name}`" title="删除聊天" @click="deleteRoom(item)"><ConsoleIcon name="trash" /></button></div></div>
         <ElEmpty v-if="home && !visibleRooms.length" description="创建一个聊天室开始对话" />
       </div>
     </ElCard>
@@ -598,13 +615,14 @@ onBeforeUnmount(() => { generation++; commandEpoch++; commandController?.abort()
       <div v-if="home" class="web-create-form">
         <label>聊天显示名<ElInput v-model="roomName" maxlength="80" aria-label="新网页聊天名称" :disabled="blocked" placeholder="聊天显示名" /></label>
         <label>聊天类型<ElSelect v-model="roomKind" aria-label="新网页聊天类型" :disabled="blocked"><ElOption label="私聊" value="PRIVATE"><ConsoleIcon name="private" /> 私聊</ElOption><ElOption label="模拟群" value="GROUP"><ConsoleIcon name="group" /> 模拟群</ElOption></ElSelect></label>
-        <label>聊天成员<ElSelect v-model="selectedProfiles" multiple aria-label="新网页聊天成员" :disabled="blocked"><ElOption v-for="profile in home.profiles" :key="profile.id" :label="profile.name" :value="profile.id" /></ElSelect></label>
+        <label v-if="roomKind === 'PRIVATE'">私聊档案<ElSelect :model-value="selectedProfiles[0]" aria-label="私聊档案" :disabled="blocked" @update:model-value="value => selectedProfiles = [value]"><ElOption v-for="profile in home.profiles" :key="profile.id" :label="profile.name" :value="profile.id" /></ElSelect></label>
+        <label v-else>聊天成员<ElSelect v-model="selectedProfiles" multiple aria-label="新网页聊天成员" :disabled="blocked"><ElOption v-for="profile in home.profiles" :key="profile.id" :label="profile.name" :value="profile.id" /></ElSelect></label>
         <p class="small muted">私聊选择一位档案，每个档案只有一个私聊；模拟群可选多位。初始权限均为普通成员。私聊首次登记时默认启用 Agent，已有关闭设置会保留；群聊需自行启用。新增档案可通过“网页档案”。</p>
         <ElAlert v-if="error" :title="error" type="error" :closable="false" />
         <ElButton type="primary" :disabled="blocked || !roomName.trim() || !selectedProfiles.length || roomKind === 'PRIVATE' && selectedProfiles.length !== 1" @click="administrative('chat/rooms', { operationId: operationId(), kind: roomKind, name: roomName, profiles: [...selectedProfiles] }, '创建网页聊天')">创建聊天</ElButton>
       </div>
     </ElDialog>
-    <div v-if="roomOpen && room" class="web-room-heading"><button class="icon-button" aria-label="返回聊天室列表" title="返回聊天室列表" @click="backToRooms"><ConsoleIcon name="back" /></button><h2>{{ room.name }}</h2><ElTag>{{ room.kind === 'GROUP' ? '群聊' : '私聊' }}</ElTag><AgentChatStatus :target="roomTarget(room)" :active="active && roomOpen && roomTab === 'messages'" :enabled="!!settings?.registered && settings.fields.some(field => field.name === 'enabled' && field.value === 'true')" @expired="emit('expired')" /></div>
+    <div v-if="roomOpen && room" class="web-room-heading"><button class="icon-button" aria-label="返回聊天室列表" title="返回聊天室列表" :disabled="busy" @click="backToRooms"><ConsoleIcon name="back" /></button><h2>{{ room.name }}</h2><ElTag>{{ room.kind === 'GROUP' ? '群聊' : '私聊' }}</ElTag><AgentChatStatus :target="roomTarget(room)" :active="active && roomOpen && roomTab === 'messages'" :enabled="!!settings?.registered && settings.fields.some(field => field.name === 'enabled' && field.value === 'true')" @expired="emit('expired')" /></div>
     <!-- 2026/11/05：权限下拉固定在聊天室标签栏右端，私聊与群聊共用当前发言成员。 -->
     <div v-if="home" v-show="roomOpen" class="web-chat-workspace">
       <label v-if="currentMember" class="web-chat-role" :title="`当前发言档案：${currentMember.card || currentMember.name}`">
@@ -634,26 +652,26 @@ onBeforeUnmount(() => { generation++; commandEpoch++; commandController?.abort()
           <!-- 2026/11/04：将附件、正文和发送动作合为一个可拖放的输入区。 -->
           <ElCard shadow="never" class="web-composer-card">
             <div v-if="reply" class="web-reply composer-reply"><span>{{ replyPreview(reply) }}</span><code v-if="advanced" class="small revision">{{ reply }}</code><ElButton text :disabled="blocked" @click="reply = ''">取消引用</ElButton></div>
-            <div v-if="completions.length" class="command-completions" role="listbox" aria-label="可用指令补全"><button v-for="(item, index) in completions" :key="item.text" role="option" :aria-selected="completionIndex === index" :class="{selected: completionIndex === index}" @mousedown.prevent="completeCommand(item.text)"><strong>{{ item.text }}</strong><span>{{ item.description || item.usage }}</span></button></div>
+            <div v-if="completions.length" id="web-command-options" class="command-completions" role="listbox" aria-label="可用指令补全"><button v-for="(item, index) in completions" :key="item.text" :id="`web-command-${index}`" role="option" tabindex="-1" :aria-selected="completionIndex === index" :class="{selected: completionIndex === index}" @mousedown.prevent @click="completeCommand(item.text)"><strong>{{ item.text }}</strong><span>{{ item.description || item.usage }}</span></button></div>
             <p v-else-if="text.startsWith('/') && (commandsLoading || commandError)" class="small muted">{{ commandsLoading ? '正在读取当前成员可用的指令…' : commandError }}</p>
             <div class="web-composer" :class="{'is-dragging': dragging}" @dragover="dragImage" @dragleave="leaveImage" @drop="dropImage">
               <div v-if="media" class="web-attachment"><img :src="imageUrl(media)" alt="待发送的附图" /><button class="icon-button attachment-remove" aria-label="移除附图" title="移除附图" :disabled="blocked" @click="media = ''"><ConsoleIcon name="close" /></button></div>
               <div class="web-composer-row">
                 <input ref="fileInput" class="visually-hidden" type="file" tabindex="-1" accept="image/png,image/jpeg,image/gif" aria-label="上传网页聊天图片" :disabled="blocked" @change="upload" />
                 <button class="icon-button composer-add" aria-label="添加图片" title="添加图片（也可拖放）" :disabled="blocked" @click="fileInput?.click()"><ConsoleIcon name="plus" /></button>
-                <ElInput v-model="text" type="textarea" :autosize="{minRows: 1, maxRows: 8}" maxlength="16384" aria-label="网页消息正文" :disabled="blocked" placeholder="发送消息，输入 / 查看指令，或拖入图片" @keydown="sendShortcut" />
+                <ElInput v-model="text" type="textarea" :autosize="{minRows: 1, maxRows: 8}" maxlength="16384" aria-label="网页消息正文" aria-autocomplete="list" :aria-controls="completions.length ? 'web-command-options' : undefined" :aria-activedescendant="completions.length ? `web-command-${completionIndex}` : undefined" :disabled="blocked" placeholder="发送消息，输入 / 查看指令，或拖入图片" @keydown="sendShortcut" />
                 <button class="icon-button composer-send" aria-label="发送消息" title="发送消息（Ctrl+Enter）" :disabled="blocked || !sender || !text.trim() && !media" @click="send"><ConsoleIcon name="send" /></button>
               </div>
               <p v-if="dragging" class="small muted composer-drop-hint">松开即可上传图片</p>
             </div>
-            <div class="composer-footer"><ElSwitch v-if="room.kind === 'GROUP'" v-model="mention" active-text="提及 TeaNeko" :disabled="blocked" /><span v-if="receipt?.status === 'PERSISTED'" class="small muted">消息处理中…</span><span class="small muted">Ctrl+Enter 发送 · 图片最大 1 MiB</span></div>
+            <div class="composer-footer"><label v-if="room.kind === 'GROUP'">发言档案 <ElSelect v-model="sender" aria-label="网页发言档案" :disabled="blocked"><ElOption v-for="member in members" :key="member.profile" :label="member.card || member.name" :value="member.profile" /></ElSelect></label><span v-else>以 {{ currentMember?.card || currentMember?.name }} 发言</span><ElSwitch v-if="room.kind === 'GROUP'" v-model="mention" active-text="提及 TeaNeko" :disabled="blocked" /><span v-if="receipt?.status === 'PERSISTED'" class="small muted">消息处理中…</span><span class="small muted">Ctrl+Enter 发送 · 图片最大 1 MiB</span></div>
           </ElCard>
           <ElAlert v-if="receipt && ['REJECTED', 'INDETERMINATE'].includes(receipt.status)" :title="receipt.note" type="warning" :closable="false" />
         </template>
       </ElTabPane>
       <ElTabPane label="会话设置" name="settings">
-        <ElCard v-if="room" shadow="never" class="runtime-card"><h3>当前聊天</h3><p v-if="settings && !settings.registered">群聊尚未登记 Agent；网页私聊默认启用，已有关闭设置会保留。</p><div class="editor-actions"><ElButton @click="openSettings">聊天设置</ElButton><ElButton @click="inspect">{{ pluginEnabled('agent.cognition') ? '活动与记忆' : '活动时间线' }}</ElButton></div><p v-if="pluginEnabled('agent.cognition')">记忆空间：{{ namespace }}；人格按当前聊天独立。</p><p v-for="field in learning" :key="field.name">{{ field.label }}：{{ settings?.registered && field.value === 'true' ? '开启' : '关闭或尚未登记' }}</p>
-          <label for="web-sender">当前发言档案</label><ElSelect id="web-sender" v-model="sender" aria-label="网页发言档案" :disabled="blocked"><ElOption v-for="member in members" :key="member.profile" :label="`${member.card || member.name} · ${roles[member.role]}`" :value="member.profile" /></ElSelect>
+        <ElCard v-if="room" shadow="never" class="runtime-card"><h3>当前聊天</h3><p v-if="settings && !settings.registered">当前聊天尚未登记 Agent。</p><ElButton v-else-if="!settings" text :disabled="busy" @click="run(context)">重新读取 Agent 状态</ElButton><div class="editor-actions"><ElButton @click="openSettings">Agent 配置</ElButton><ElButton @click="inspect">{{ pluginEnabled('agent.cognition') ? '活动与记忆' : '活动时间线' }}</ElButton></div><p v-for="field in learning" :key="field.name">{{ field.label }}：{{ !settings?.registered ? '未登记' : field.value === 'true' ? '开启' : '关闭' }}</p>
+
         </ElCard>
         <ElCard v-if="advanced && receipt" shadow="never" class="operation-receipt"><h3>{{ status[receipt.status] ?? receipt.status }}</h3><p>{{ receipt.note }}</p><p v-if="advanced" class="small revision">原操作：{{ receipt.operationId }}<br />消息：{{ receipt.messageId }}</p><ElButton :disabled="busy" @click="run(query)">查询原消息回执</ElButton></ElCard>
       </ElTabPane>
@@ -672,12 +690,12 @@ onBeforeUnmount(() => { generation++; commandEpoch++; commandController?.abort()
         </div>
       </ElTabPane>
       <ElTabPane label="图片" name="media"><ElEmpty v-if="!room" description="先选择一个聊天" /><div v-else class="web-media-grid"><ElCard v-for="id in mediaIds" :key="id" shadow="never"><img :src="imageUrl(id)" class="web-message-image" alt="当前聊天图片" loading="lazy" /><p v-if="advanced" class="small revision">{{ id }}</p><ElButton :disabled="blocked" @click="media = id; roomTab = 'messages'">选为附图</ElButton><ElButton :disabled="blocked" @click="removeImage(id)">删除未引用图片</ElButton></ElCard></div></ElTabPane>
-      <ElTabPane label="聊天设置" name="chat-config"><template v-for="item in home.rooms" :key="item.id"><ChatSettingsView v-if="roomPages[item.id]?.settings" v-show="roomId === item.id" :clients="clients" initial-client="web" :fixed-target="roomTarget(item)" embedded @expired="emit('expired')" @inspect="inspect" /></template></ElTabPane>
+      <ElTabPane label="Agent 配置" name="chat-config"><template v-for="item in home.rooms" :key="item.id"><ChatSettingsView v-if="roomPages[item.id]?.settings" v-show="roomId === item.id" :clients="clients" initial-client="web" :fixed-target="roomTarget(item)" embedded @expired="emit('expired')" @inspect="inspect" /></template></ElTabPane>
       <ElTabPane :label="pluginEnabled('agent.cognition') ? '活动与记忆' : '活动时间线'" name="agent"><template v-for="item in home.rooms" :key="item.id"><AgentWorkspaceView v-if="roomPages[item.id]?.agent" v-show="roomId === item.id" :target="roomTarget(item)" :active="active && roomOpen && roomId === item.id && roomTab === 'agent'" embedded @expired="emit('expired')" /></template></ElTabPane>
     </ElTabs>
     </div>
     <ElDialog v-model="profileOpen" title="网页档案" width="min(560px, 94vw)"><div v-if="home" class="web-profile-form"><ElInput v-model="nickname" maxlength="80" aria-label="新网页档案昵称" :disabled="blocked" placeholder="例如：小茶" /><ElButton :disabled="blocked || !nickname.trim()" @click="administrative('chat/profiles', { operationId: operationId(), name: nickname }, '创建网页档案')">创建档案</ElButton><p v-for="profile in home.profiles" :key="profile.id">{{ profile.name }}<span v-if="advanced" class="small revision"> · {{ profile.id }} · {{ profile.uuid }}</span></p></div></ElDialog>
-    <ElCard v-if="pendingFailed && !busy && (pending || pendingAdmin || pendingUpload)" shadow="never" class="pending-operation"><h3>原请求结果待确认</h3><p>连接失败不表示未受理；保留原编号和原文，不会自动重发。</p><p class="small revision">{{ pending?.body.operationId ?? pendingUpload?.id ?? pendingAdmin?.body.operationId }}</p><ElButton v-if="pending" :disabled="busy" @click="run(query)">查询原请求</ElButton><ElButton :disabled="busy" @click="run(pending ? deliver : pendingAdmin ? retryAdmin : retryUpload)">原样重试</ElButton><ElButton :disabled="busy" @click="forgetPending">放弃原请求</ElButton></ElCard>
+    <ElCard v-if="!busy && (pending || pendingAdmin || pendingUpload)" shadow="never" class="pending-operation"><h3>原请求结果待确认</h3><p>连接失败不表示未受理；保留原编号和原文，不会自动重发。</p><p class="small revision">{{ pending?.body.operationId ?? pendingUpload?.id ?? pendingAdmin?.body.operationId }}</p><ElButton v-if="pending" :disabled="busy" @click="run(query)">查询原请求</ElButton><ElButton :disabled="busy" @click="run(pending ? deliver : pendingAdmin ? retryAdmin : retryUpload)">原样重试</ElButton><ElButton :disabled="busy" @click="forgetPending">放弃原请求</ElButton></ElCard>
   </div>
 </template>
 

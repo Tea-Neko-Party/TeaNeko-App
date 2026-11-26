@@ -6,9 +6,12 @@ import org.zexnocs.teanekocore.file_config.api.FileConfig;
 import org.zexnocs.teanekocore.file_config.api.FileConfigType;
 import org.zexnocs.teanekocore.file_config.api.IFileConfigData;
 import org.zexnocs.teanekocore.file_config.exception.FileConfigDataNotFoundException;
+import org.zexnocs.teanekocore.file_config.interfaces.FileTypeParser;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileDocumentParser;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileTypeParser;
+import org.zexnocs.teanekocore.framework.pair.HashPair;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
 
 import java.io.IOException;
@@ -56,6 +59,24 @@ import static org.mockito.Mockito.when;
  * @version 4.9.1-l
  */
 class FileConfigCurrentReadTest {
+    @Test
+    void conflictingParserReloadKeepsThePublishedCatalog() {
+        var beans = mock(IBeanScanner.class);
+        var catalog = new FileTypeScanner(beans);
+        assertThrows(IllegalStateException.class, () -> catalog.get(FileConfigType.YAML));
+        var yaml = mock(FileTypeParser.class);
+        when(yaml.value()).thenReturn(FileConfigType.YAML);
+        var original = HashPair.of(yaml, parser);
+        when(beans.getBeansWithAnnotationAndInterface(FileTypeParser.class, IFileTypeParser.class))
+                .thenReturn(Map.of("原解析器", original));
+        catalog.init();
+        var duplicate = HashPair.of(yaml, mock(IFileTypeParser.class));
+        when(beans.getBeansWithAnnotationAndInterface(FileTypeParser.class, IFileTypeParser.class))
+                .thenReturn(Map.of("原解析器", original, "重复解析器", duplicate));
+        assertThrows(IllegalStateException.class, catalog::reload);
+        assertSame(parser, catalog.get(FileConfigType.YAML));
+    }
+
     @TempDir Path directory;
     private final FileTypeScanner parsers = mock(FileTypeScanner.class);
     private final IClassScanner scanner = mock(IClassScanner.class);

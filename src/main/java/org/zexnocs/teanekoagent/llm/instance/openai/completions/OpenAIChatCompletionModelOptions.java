@@ -28,11 +28,12 @@ import java.util.Optional;
  * <br>2026/11/06：专用参数复制保留输出 Schema。
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
+ * <br>2026/11/21：复用基础选项复制，保留第三方子类原调用签名。
  *
  * @author zExNocs
  * @date 2026/06/10
  * @since 4.4.1
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Getter
 @Setter
@@ -158,6 +159,24 @@ public class OpenAIChatCompletionModelOptions extends LLMModelOptions {
         return result;
     }
 
+    /**
+     * 保留已编译的兼容供应商子类所调用的参数签名。
+     * @param target 供应商参数副本
+     * @param source 源选项
+     */
+    protected static void copyCommonOptions(OpenAIChatCompletionModelOptions target, @Nullable ILLMModelOptions source) {
+        LLMModelOptions.copyCommonOptions(target, source);
+    }
+
+    /**
+     * 保留兼容供应商合并时使用的原签名，元数据由该供应商合并。
+     * @param target 已有参数副本
+     * @param source 显式覆盖值
+     */
+    protected static void copyCommonValues(OpenAIChatCompletionModelOptions target, ILLMModelOptions source) {
+        LLMModelOptions.copyCommonValues(target, source);
+    }
+
     /** @return base URL Optional */
     public Optional<String> findBaseUrl() {
         return Optional.ofNullable(normalizeBlank(baseUrl));
@@ -213,49 +232,6 @@ public class OpenAIChatCompletionModelOptions extends LLMModelOptions {
     @Override
     public Optional<Map<String, Object>> findMetadata() {
         return Optional.of(getMetadata());
-    }
-
-    /**
-     * 复制通用参数和原始 metadata。
-     *
-     * @param target 目标参数
-     * @param source 源参数
-     */
-    protected static void copyCommonOptions(OpenAIChatCompletionModelOptions target,
-                                            @Nullable ILLMModelOptions source) {
-        if (source == null) {
-            return;
-        }
-        copyCommonValues(target, source);
-        source.findMetadata().ifPresent(metadata -> target.setMetadata(new LinkedHashMap<>(metadata)));
-    }
-
-    /**
-     * 复制通用模型字段。
-     *
-     * @param target 目标参数
-     * @param source 源参数
-     */
-    protected static void copyCommonValues(OpenAIChatCompletionModelOptions target,
-                                           ILLMModelOptions source) {
-        source.findProvider().ifPresent(target::setProvider);
-        source.findModel().ifPresent(target::setModel);
-        source.findThinking().ifPresent(target::setThinking);
-        source.findMaxTokens().ifPresent(target::setMaxTokens);
-        // 2026/11/04：供应商参数转换继续保留本地上下文准入快照。
-        source.findContextWindow().ifPresent(target::setContextWindow);
-        source.findFrequencyPenalty().ifPresent(target::setFrequencyPenalty);
-        source.findTemperature().ifPresent(target::setTemperature);
-        source.findTopP().ifPresent(target::setTopP);
-        source.findPresencePenalty().ifPresent(target::setPresencePenalty);
-        source.findResponseFormat().ifPresent(target::setResponseFormat);
-        // 2026/11/06：兼容供应商参数复制不丢失输出 Schema。
-        source.findResponseSchema().ifPresent(target::setResponseSchema);
-        source.findStopWords().ifPresent(target::setStopWords);
-        source.findStream().ifPresent(target::setStream);
-        source.findTools().ifPresent(target::setTools);
-        source.findToolChoice().ifPresent(target::setToolChoice);
-        source.findLogprobs().ifPresent(target::setLogprobs);
     }
 
     /**

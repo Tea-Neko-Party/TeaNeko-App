@@ -15,7 +15,7 @@
 1. Spring 创建 ReloadService。
 2. ReloadService 在 @PostConstruct 中扫描所有 IReloadable Bean。
 3. 按 getPriority() 从大到小排序。
-4. 对每个 reloadable 调用 init()，然后加入管理列表。
+4. 对每个 reloadable 先加入管理列表，再调用 init()。失败时记录错误并继续处理其余对象。
 5. 调用 reloadAll() 时，按管理列表顺序调用 reload()。
 6. 单个 reloadable 失败会被 ILogger#errorWithReport 记录，不会阻断后续对象 reload。
 ```
@@ -31,41 +31,11 @@
 | `IReloadService.addReloadable(IReloadable)` | 手动加入可重载对象，并立即调用一次 `init()`。 |
 | `IReloadService.reloadAll()` | 同步调用所有已管理对象的 `reload()`。 |
 | `AbstractScanner._scan()` | 子类实现的扫描逻辑。 |
-| `AbstractScanner._clear()` | 子类实现的清理逻辑。 |
+| `AbstractScanner._clear()` | 兼容扫描器的清理钩子。 |
+| `SnapshotScanner.scanSnapshot()` | 构建本次候选目录，正常返回后供查询使用。 |
 
-# 四. AbstractScanner 行为
+## 发布扫描结果
 
-| 方法 | 行为 |
-|---|---|
-| `init()` | 只在第一次调用时执行 `_scan()`。 |
-| `reload()` | 每次都先 `_clear()`，再 `_scan()`。 |
+查询使用最近一次成功发布的完整目录。初始化和显式重扫先在局部变量中构建并校验全部映射，再替换快照。初始化失败时查询报告尚未就绪，重扫失败时仍可读取旧目录。单个目录和多索引目录可参考[事件类型](../event/core/EventScanner.java)与[配置管理器](../database/configdata/scanner/ConfigManagerScanner.java)。
 
-示例：
-
-```java
-@Service
-public class MyScanner extends AbstractScanner {
-    @Override
-    protected void _scan() {
-        // build cache
-    }
-
-    @Override
-    protected void _clear() {
-        // clear cache
-    }
-
-    @Override
-    public int getPriority() {
-        return 100;
-    }
-}
-```
-
-# 五. 注意事项
-
-| 场景 | 说明 |
-|---|---|
-| 初始化顺序 | 依赖其它扫描器结果的模块应设置更低优先级，让依赖先加载。 |
-| 同步执行 | `reloadAll()` 是同步调用，不会自动并行。 |
-| 扫描缓存 | 扫描器应在 `_clear()` 中清理全部旧数据，避免 reload 后残留过期映射。 |
+`AbstractScanner.reload()` 依次调用 `_clear()` 和 `_scan()`。维护对外可读的目录时，不能在第一步清空正在提供查询的映射。依赖其他目录的服务使用较低的 `getPriority()`，确保依赖先初始化。

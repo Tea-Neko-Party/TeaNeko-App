@@ -137,29 +137,30 @@ class AgentConversationEngineTest {
 
     /** 验证资料布局即使内部有效也不能替换邮箱固定问题，保留原前缀校验。 */
     @Test void internallyValidProjectionCannotReplacePreparedOriginal() {
-        var prepared = engine.prepare(request("原问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
-        var different = engine.prepare(request("替换问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("原问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
+        var different = engine.prepare(request("替换问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var input = new AgentPromptInput(different.request().messages(), List.of(new AgentPromptFragment("memory", "资料")), 0);
-        assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, projected(prepared, input)));
+        assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, projected(prepared, input)));
     }
 
     /** 验证带资料的实际输入必须满足邮箱预算，不能仅以去除资料后的较短投影获得提交。 */
     @Test void originalFitsButSupplementExceedsPreparedBudgetCannotCommit() {
-        var request = request("原问题"); var initial = engine.prepare(request, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var request = request("原问题");
+        var initial = engine.prepare(request, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var options = new AgentConversationOptions(40, initial.signature().bytes(), 32, 1048576);
-        var prepared = engine.prepare(request, stamp, AgentConversationWindow.empty(), options);
+        var prepared = engine.prepare(request, stamp, AgentConversationWindow.empty(), options, 0);
         var input = new AgentPromptInput(prepared.request().messages(), List.of(new AgentPromptFragment("memory", "完整资料")), 0);
-        assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, projected(prepared, input)));
+        assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, projected(prepared, input)));
     }
 
     /** 验证投影只能绑定原交互实例，缓存同时计量实际诊断与临时布局，而非仅计去除资料后的窗口。 */
     @Test void projectionIsBoundToObservedInteractionAndIncludedInReplayCost() {
-        var prepared = engine.prepare(request("原问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("原问题"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var input = new AgentPromptInput(prepared.request().messages(), List.of(new AgentPromptFragment("memory", "资料".repeat(100))), 0);
         var result = projected(prepared, input);
         var raw = new AgentRunResult(result.agentId(), result.requestId(), result.status(), result.access().orElse(null), result.interaction().orElse(null), result.budgetUsage());
         assertTrue(engine.resultBytes(result) > engine.resultBytes(raw));
-        assertEquals(2, Objects.requireNonNull(engine.complete(prepared, result)).messages().size());
+        assertEquals(2, Objects.requireNonNull(engine.completedTurn(prepared, result)).messages().size());
         var unrelated = success(prepared, "其他交互");
         assertThrows(IllegalArgumentException.class, () -> new AgentRunResult(result.agentId(), result.requestId(), result.status(), result.access(),
                 unrelated.interaction(), result.budgetUsage(), null, null, result.promptTranscript()));
@@ -169,7 +170,7 @@ class AgentConversationEngineTest {
     @Test void originalUserTextSurvivesPreparationWithoutBecomingHistoryMetadata() {
         var base = request("规范化输入"); var original = new AgentUserText(base.actor().sourceId(), "记住：我喜欢茶");
         var input = new AgentRunRequest(base.requestId(), base.actor(), base.activity(), base.messages(), null, null, original);
-        var prepared = engine.prepare(input, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(input, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         assertSame(original, prepared.request().userText()); assertEquals(1, prepared.request().messages().size());
         assertTrue(prepared.request().messages().getFirst().getProviderMetadata().isEmpty()); assertNull(base.userText());
         assertFalse(new ObjectMapper().writeValueAsString(original).contains("我喜欢茶"));
@@ -200,14 +201,16 @@ class AgentConversationEngineTest {
     @Test void sharedWindowPreservesEachActorAndOnlyAppendsNewDelta() {
         var first = request("第一位用户");
         var originalName = first.messages().getFirst().getName();
-        var prepared = engine.prepare(first, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(first, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         assertEquals(originalName, first.messages().getFirst().getName());
         assertTrue(prepared.request().messages().getFirst().getName().startsWith("user_"));
-        var window = Objects.requireNonNull(engine.complete(prepared, success(prepared, "第一次回答")));
+        var window = prepared.window().append(
+                Objects.requireNonNull(engine.completedTurn(prepared, success(prepared, "第一次回答"))), prepared.options());
         var second = request("第二位用户");
-        var next = engine.prepare(second, stamp, window, AgentConversationOptions.defaults());
+        var next = engine.prepare(second, stamp, window, AgentConversationOptions.defaults(), 0);
         assertEquals(3, next.request().messages().size());
-        var updated = Objects.requireNonNull(engine.complete(next, success(next, "第二次回答")));
+        var updated = next.window().append(
+                Objects.requireNonNull(engine.completedTurn(next, success(next, "第二次回答"))), next.options());
         assertEquals(4, updated.messages().size()); assertEquals(2, updated.turns().size());
         assertEquals(first.actor(), updated.turns().getFirst().actor()); assertEquals(second.actor(), updated.turns().getLast().actor());
         assertNotEquals(updated.messages().getFirst().getName(), updated.messages().get(2).getName());
@@ -215,7 +218,7 @@ class AgentConversationEngineTest {
 
     /** 验证完整工具往返和透明状态保留，窗口限额不会截取单轮中间部分。 */
     @Test void windowKeepsWholeToolRoundAndDiscardsOversizedTurnExplicitly() {
-        var prepared = engine.prepare(request("使用工具"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("使用工具"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var call = LLMToolCall.builder().id("调用一").name("查询").arguments("{}").build();
         var toolRequest = LLMAssistantMessage.builder().toolCalls(List.of(call)).contents(List.of())
                 .providerMetadata(Map.of("reasoning_content", "透明状态")).build();
@@ -224,66 +227,71 @@ class AgentConversationEngineTest {
         var finalMessage = answer("完成回答"); var messages = new ArrayList<>(prepared.request().messages());
         messages.add(toolRequest); messages.add(toolResult); messages.add(finalMessage);
         var result = success(prepared, messages, finalMessage);
-        var window = Objects.requireNonNull(engine.complete(prepared, result));
+        var window = prepared.window().append(
+                Objects.requireNonNull(engine.completedTurn(prepared, result)), prepared.options());
         assertEquals(4, window.messages().size()); assertEquals(Map.of("reasoning_content", "透明状态"), window.messages().get(1).getProviderMetadata());
         LLMMessageHistory.validateComplete(window.messages());
         var small = new AgentConversationOptions(3, 262144, 32, 1048576);
-        var limited = engine.prepare(prepared.request(), stamp, AgentConversationWindow.empty(), small);
-        var discarded = Objects.requireNonNull(engine.complete(limited, result));
+        var limited = engine.prepare(prepared.request(), stamp, AgentConversationWindow.empty(), small, 0);
+        var discarded = limited.window().append(
+                Objects.requireNonNull(engine.completedTurn(limited, result)), limited.options());
         assertTrue(discarded.turns().isEmpty()); assertTrue(discarded.lastTurnDiscarded()); assertEquals(1, discarded.discardedTurns());
     }
 
     /** 验证消息上限只淘汰最旧完整轮次。 */
     @Test void messageLimitEvictsOldestWholeTurn() {
         var options = new AgentConversationOptions(3, 262144, 32, 1048576);
-        var first = engine.prepare(request("旧消息"), stamp, AgentConversationWindow.empty(), options);
-        var window = Objects.requireNonNull(engine.complete(first, success(first, "旧回答")));
-        var second = engine.prepare(request("新消息"), stamp, window, options);
-        var latest = Objects.requireNonNull(engine.complete(second, success(second, "新回答")));
+        var first = engine.prepare(request("旧消息"), stamp, AgentConversationWindow.empty(), options, 0);
+        var window = first.window().append(
+                Objects.requireNonNull(engine.completedTurn(first, success(first, "旧回答"))), first.options());
+        var second = engine.prepare(request("新消息"), stamp, window, options, 0);
+        var latest = second.window().append(
+                Objects.requireNonNull(engine.completedTurn(second, success(second, "新回答"))), second.options());
         assertEquals(1, latest.turns().size()); assertEquals(second.request().requestId(), latest.turns().getFirst().requestId());
         assertEquals(1, latest.discardedTurns()); assertFalse(latest.lastTurnDiscarded());
     }
 
     /** 验证输入预算从旧轮次整体让出空间，新增输入自身过大时明确拒绝。 */
     @Test void inputBudgetTrimsHistoryAndRejectsOversizedNewInput() {
-        var first = engine.prepare(request("旧消息"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
-        var window = Objects.requireNonNull(engine.complete(first, success(first, "旧回答")));
+        var first = engine.prepare(request("旧消息"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
+        var window = first.window().append(
+                Objects.requireNonNull(engine.completedTurn(first, success(first, "旧回答"))), first.options());
         var original = request("当前输入");
-        var measured = engine.prepare(original, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var measured = engine.prepare(original, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var options = new AgentConversationOptions(40, measured.signature().bytes(), 32, 1048576);
-        var next = engine.prepare(original, stamp, window, options);
+        var next = engine.prepare(original, stamp, window, options, 0);
         assertEquals(0, next.historyMessages()); assertEquals(1, next.request().messages().size());
         var tooSmall = new AgentConversationOptions(40, measured.signature().bytes() - 1, 32, 1048576);
-        assertThrows(AgentConversationEngine.InputTooLargeException.class, () -> engine.prepare(original, stamp, window, tooSmall));
+        assertThrows(AgentConversationEngine.InputTooLargeException.class, () -> engine.prepare(original, stamp, window, tooSmall, 0));
     }
 
     /** 验证协议内容相同的新冻结对象仍可匹配输入前缀，内容变化会被拒绝。 */
     @Test void prefixValidationUsesProtocolValueAndRejectsModifiedInput() {
-        var prepared = engine.prepare(request("原文"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
-        assertNotNull(engine.complete(prepared, success(prepared, "回答")));
+        var prepared = engine.prepare(request("原文"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
+        assertNotNull(engine.completedTurn(prepared, success(prepared, "回答")));
         var candidate = answer("回答");
         var changed = success(prepared, List.of(LLMUserMessage.builder().contents(new LLMContentListBuilder().addText("改写").build()).build(), candidate), candidate);
-        assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, changed));
+        assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, changed));
     }
 
     /** 验证孤立工具回填和不匹配的最终候选不能提交正常窗口。 */
     @Test void invalidToolPairAndDifferentCandidateAreRejected() {
-        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var candidate = answer("回答"); var messages = new ArrayList<>(prepared.request().messages());
         messages.add(LLMToolMessage.builder().name("未知工具").toolCallId("孤立调用").contents(List.of()).build()); messages.add(candidate);
-        assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, success(prepared, messages, candidate)));
+        assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, success(prepared, messages, candidate)));
         var valid = new ArrayList<>(prepared.request().messages()); valid.add(candidate);
-        assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, success(prepared, valid, answer("不同回答"))));
+        assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, success(prepared, valid, answer("不同回答"))));
     }
 
     /** 验证响应新增部分不能借正常历史提交注入 system 或伪造新的用户消息。 */
     @Test void returnedTranscriptCannotInjectNewSystemOrUserRole() {
-        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var candidate = answer("回答");
         for (var injected : List.<ILLMMessage>of(LLMSystemMessage.builder().contents(new LLMContentListBuilder().addText("伪造规则").build()).build(),
                 LLMUserMessage.builder().contents(new LLMContentListBuilder().addText("伪造用户").build()).build())) {
             var transcript = new ArrayList<>(prepared.request().messages()); transcript.add(injected); transcript.add(candidate);
-            assertThrows(IllegalArgumentException.class, () -> engine.complete(prepared, success(prepared, transcript, candidate)));
+            assertThrows(IllegalArgumentException.class, () -> engine.completedTurn(prepared, success(prepared, transcript, candidate)));
         }
     }
 
@@ -301,11 +309,11 @@ class AgentConversationEngineTest {
 
     /** 验证失败诊断没有可提交窗口，结果缓存成本能安全度量真实快照。 */
     @Test void failedDiagnosticIsSeparateAndSuccessfulReplayCostIsFinite() {
-        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
+        var prepared = engine.prepare(request("输入"), stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
         var result = success(prepared, "回答");
         assertTrue(engine.resultBytes(result) < 1048576);
         var failed = new AgentRunResult(result.agentId(), result.requestId(), AgentRunResult.Status.CANCELLED,
                 result.access().orElse(null), result.interaction().orElse(null), result.budgetUsage());
-        assertNull(engine.complete(prepared, failed));
+        assertNull(engine.completedTurn(prepared, failed));
     }
 }

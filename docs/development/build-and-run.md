@@ -14,7 +14,7 @@ Linux / macOS 首次使用先执行 `chmod +x gradlew`，再调用 Wrapper。
 
 ## 首次准备
 
-1. 默认使用 `prod`，在 `src/main/resources/application-prod.properties` 配置数据库；也可通过下文环境变量提供。测试时复制为同目录的 `application-dev.properties` 并使用独立数据库，该开发文件已被 Git 忽略。
+1. 默认使用 `prod`。将 `src/main/resources/application-prod.properties` 模板复制到工作目录的 `config/application-prod.properties` 后填写生产连接。开发连接放在 `config/application-dev.properties`；已有本地文件可从旧资源目录迁到这里。两份外置配置均由 Spring Boot 按活动 profile 加载。
 2. 按[数据库安装与升级](database-upgrades.md)显式建表、补齐索引，再使用仅有读写权限的运行账号。`prod` 默认 `ddl-auto=validate`，不会自动改表。
 3. 执行 `./gradlew copyTemplatesToConfig`，生成缺少的本地配置，不覆盖已有文件。
 
@@ -40,7 +40,12 @@ spring.datasource.password=${TEANEKO_DB_PASSWORD}
 
 前端安装和生产构建已接入 `processResources`，通常无需手动执行 npm。产物为 `build/libs/TeaNeko-App-版本号.jar`，版本来自 `version.properties`，页面也使用该构建版本。
 
-完整测试中包含依赖应用配置的用例；普通开发优先运行所改功能的定向测试，真实数据库和模型测试单独安排。运行中的 DevTools 会响应 class 变化；执行 `clean` 或强制重编译前先停止应用。
+普通 `test` 运行隔离回归。两项实机验收由独立任务启动。
+
+- `./gradlew mysqlTest` 验证 ItemData 单表上的事务和并发。用 `TEANEKO_TEST_DB_URL`、`TEANEKO_TEST_DB_USER`、`TEANEKO_TEST_DB_PASSWORD` 指定已建表的独立验收库。每个用例只清理本次随机 owner 的记录。
+- `./gradlew liveModelTest` 读取工作目录的 `config/agent/model.yml`。配置 `deepseek` 路由、凭据与模型参数，设置 `TEANEKO_LIVE_LLM_TESTS=true` 后运行。模型验收可在没有应用数据库的环境中执行。
+
+运行中的 DevTools 会响应 class 变化。执行 `clean` 或强制重编译前先停止应用。
 
 ## 默认生产启动
 
@@ -68,7 +73,7 @@ Gradle 的 `-PspringProfile` 仅在提供时设置 JVM 的活动环境；未提�
 
 ```shell
 ./gradlew bootJar
-java -jar build/libs/TeaNeko-App-4.8.7-l.jar --spring.profiles.active=prod
+java -jar build/libs/TeaNeko-App-4.9.1-l.jar --spring.profiles.active=prod
 ```
 
 JAR 文件名以本次生成结果为准。也可使用 `./gradlew bootRun -PspringProfile=prod` 从源码运行；此方式仍需构建环境。生产数据库参数可通过 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 提供。

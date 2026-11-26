@@ -12,20 +12,25 @@ import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.command.CommandData;
 import org.zexnocs.teanekocore.event.interfaces.IEventService;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.agent.automation.AutomationPlugin;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 验证原生正文扩展、普通聊天回落和插件停启后的迟到反馈隔离。
@@ -124,8 +129,7 @@ class NaturalTaskCommandListenerTest {
         private final IAgentTaskCommands tasks = mock(IAgentTaskCommands.class);
         private final AgentCommandGateway gateway = mock(AgentCommandGateway.class);
         private final IEventService events = mock(IEventService.class);
-        private final PluginRegistry plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("agent.automation", "1", 1, Set.of())));
+        private final PluginRegistry plugins = PluginRegistries.enabled(AutomationPlugin.class);
         private final AgentCommand command = new AgentCommand(gateway, events, null);
         private final CommandData<ITeaNekoMessageData> input;
 

@@ -76,7 +76,8 @@ public interface IFileConfigService extends IReloadable {
     /**
      * 写入一个 config 文件
      *
-     * @param data 需要写入的 config data
+     * @param data 由本服务当前加载的配置对象
+     * @throws java.util.ConcurrentModificationException 对象已过期，或磁盘已发生改变
      * @throws FileConfigDataNotFoundException 因为异常原因未找到该 config data 的信息
      * @throws IOException 写入失败
      */

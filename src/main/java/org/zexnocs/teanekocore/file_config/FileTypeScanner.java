@@ -7,59 +7,40 @@ import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.file_config.api.FileConfigType;
 import org.zexnocs.teanekocore.file_config.interfaces.FileTypeParser;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileTypeParser;
-import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
+import java.util.EnumMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 用于注册 实现了 {@link FileTypeParser} 和 {@link IFileTypeParser} 的类。
+ * 注册实现了 {@link FileTypeParser} 和 {@link IFileTypeParser} 的类。
+ *
+ * <br>2026/11/21：完整解析器目录在重扫成功后一次发布。
  *
  * @author zExNocs
  * @date 2026/03/13
  * @since 4.2.0
+ * @version 4.9.1-l
  */
 @Service
 @RequiredArgsConstructor
-public class FileTypeScanner extends AbstractScanner {
-    /// type → parser 的映射
-    private final Map<FileConfigType, IFileTypeParser> parserMap = new ConcurrentHashMap<>();
+public class FileTypeScanner extends SnapshotScanner<Map<FileConfigType, IFileTypeParser>> {
     private final IBeanScanner iBeanScanner;
-    private final ILogger iLogger;
 
-    /**
-     * 扫描方法。
-     *
-     */
     @Override
-    protected void _scan() {
+    protected Map<FileConfigType, IFileTypeParser> scanSnapshot() {
+        var next = new EnumMap<FileConfigType, IFileTypeParser>(FileConfigType.class);
         var pairs = iBeanScanner.getBeansWithAnnotationAndInterface(FileTypeParser.class, IFileTypeParser.class);
-        for(var pair: pairs.values()) {
-            var annotation = pair.first();
-            var bean = pair.second();
-            var v = parserMap.putIfAbsent(annotation.value(), bean);
-            if(v != null) {
-                iLogger.warn(this.getClass().getSimpleName(), """
-                    %s 具有多个解析器:
-                    1. %s
-                    2. %s
-                    已使用 1 号解析器。
-                    """.formatted(annotation.value(),
-                        v.getClass().getName(),
-                        bean.getClass().getName()));
+        for (var pair : pairs.values()) {
+            var type = pair.first().value();
+            var previous = next.putIfAbsent(type, pair.second());
+            if (previous != null) {
+                throw new IllegalStateException("文件类型 %s 重复注册了解析器 %s 和 %s。".formatted(
+                        type, previous.getClass().getName(), pair.second().getClass().getName()));
             }
         }
-    }
-
-    /**
-     * 清理原始数据的方法。
-     *
-     */
-    @Override
-    protected void _clear() {
-        parserMap.clear();
+        return Map.copyOf(next);
     }
 
     /**
@@ -81,6 +62,6 @@ public class FileTypeScanner extends AbstractScanner {
      */
     @Nullable
     public IFileTypeParser get(@NonNull FileConfigType fileConfigType) {
-        return parserMap.get(fileConfigType);
+        return snapshot().get(fileConfigType);
     }
 }

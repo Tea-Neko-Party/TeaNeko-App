@@ -8,19 +8,23 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.MapPropertySource;
 import org.zexnocs.teanekocore.plugin.HostCapability;
+import org.zexnocs.teanekocore.plugin.InvalidPluginFixtures;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
 import org.zexnocs.teanekocore.plugin.PluginConfiguration;
 import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.plugin.TeaNekoPlugin;
-import org.zexnocs.teanekocore.plugin.InvalidPluginFixtures;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 验证声明发现、条件装配、包边界与宿主身份分离的真实合同。
@@ -82,11 +86,10 @@ class PluginDeclarationContractTest {
     @Test
     void rejectsDeclarationsAndOwnershipOutsidePluginPackage() throws Exception {
         assertThrows(IllegalArgumentException.class,
-                () -> PluginDeclarationScanner.declaration(InvalidPluginFixtures.Declaration.class));
+                () -> PluginRegistries.scanner(InvalidPluginFixtures.Declaration.class));
         assertThrows(IllegalArgumentException.class,
-                () -> PluginDeclarationScanner.validateOwnership(InvalidPluginFixtures.Owner.class));
-        var access = new PluginAccess(new PluginRegistry(List.of(
-                () -> new PluginDescriptor("invalid.owner", "1", 1, Set.of()))));
+                () -> PluginRegistries.scanner(InvalidPluginFixtures.Owner.class));
+        var access = new PluginAccess(PluginRegistries.enabled(List.of(new PluginDescriptor("invalid.owner", "1", 1, Set.of()))));
         var owner = new InvalidPluginFixtures.Owner();
         var method = owner.getClass().getMethod("run");
         assertThrows(IllegalArgumentException.class, () -> access.register(owner, method));
@@ -95,10 +98,8 @@ class PluginDeclarationContractTest {
     /** 宿主支撑依赖和管理资源代次，但不进入插件目录、不接受启停操作。 */
     @Test
     void hostCapabilitiesRemainStableAndOutsidePluginManagement() {
-        var core = new HostCapability("teaneko.core", "4.9.0-l", Set.of());
         var agent = new HostCapability("teaneko.agent", "4.9.0-l", Set.of("teaneko.core"));
-        var registry = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("business", "1", 1, Set.of("teaneko.agent"))), List.of(core, agent));
+        var registry = PluginRegistries.enabled(List.of(new PluginDescriptor("business", "1", 1, Set.of("teaneko.agent"))));
         assertEquals(List.of("business"), registry.activationOrder());
         assertEquals(1, registry.list().size());
         assertEquals(List.of(), registry.blockers("business"));
@@ -108,8 +109,8 @@ class PluginDeclarationContractTest {
         assertTrue(registry.isEnabled("teaneko.agent"));
         assertThrows(IllegalArgumentException.class, () -> registry.setEnabled("teaneko.agent", false));
         assertThrows(IllegalArgumentException.class, () -> registry.descriptor("teaneko.agent"));
-        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(List.of(), List.of(agent)));
-        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(List.of(), List.of(
+        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(PluginRegistries.scanner(), List.of(agent)));
+        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(PluginRegistries.scanner(), List.of(
                 new HostCapability("a", "1", Set.of("b")), new HostCapability("b", "1", Set.of("a")))));
     }
 

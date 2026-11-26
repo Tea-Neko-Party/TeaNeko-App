@@ -7,24 +7,28 @@ package org.zexnocs.teanekoplugin.agent.cognition.memory.adapter;
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoagent.runtime.access.IAgentScopePolicyPort;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceBindingStore;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceMutation;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceRegistry;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
-import org.zexnocs.teanekoagent.runtime.access.IAgentScopePolicyPort;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 
 import java.util.Objects;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import static org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException.Reason.*;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException.Reason.CHANGED;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException.Reason.DISABLED;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException.Reason.UNAVAILABLE;
 
 /**
  * 在借用业务执行域检查 scope，再经事务端口解析或复核引用；不阻塞等待数据库 Future。
@@ -33,11 +37,12 @@ import static org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemo
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：按插件归属迁移业务实现，保留原配置与持久化契约。
  * <br>2026/11/07：提供类型化可选资格，停用及旧代结果在触碰存储前后明确拒绝。
+ * <br>2026/11/21：解析与复核均绑定认知插件的启用代次。
  *
  * @author zExNocs
  * @date 2026/10/29
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 @org.zexnocs.teanekocore.plugin.PluginOwned("agent.cognition")
@@ -46,30 +51,23 @@ public final class StoreAgentMemoryReferences implements IAgentMemoryReferences 
     private final IMemoryNamespaceBindingStore bindings;
     private final MemoryNamespaceRegistry registry;
     private final Executor executor;
-    private @Nullable PluginRegistry plugins;
-
-    /**
-     * 2026/11/07：正式容器必须安装真实插件目录，独立端口测试保留显式构造方式。
-     * @param plugins 实际插件目录
-     */
-    @Autowired
-    public void installPlugins(PluginRegistry plugins) {
-        this.plugins = plugins;
-    }
+    private final PluginRegistry plugins;
 
     /**
      * 保存基础设施，不在 Spring 装配时读取配置或创建空间。
      * @param scopes 真实 scope 登记与开关
      * @param bindings 当前绑定及 generation 事务端口
      * @param registry 显式默认空间登记服务
+     * @param plugins 认知插件运行目录
      * @param executor 借用业务执行器
      * @throws NullPointerException 当必需依赖为空时
      */
     public StoreAgentMemoryReferences(IAgentScopePolicyPort scopes, IMemoryNamespaceBindingStore bindings,
-            MemoryNamespaceRegistry registry, @Qualifier("virtualExecutor") Executor executor) {
+            MemoryNamespaceRegistry registry, PluginRegistry plugins, @Qualifier("virtualExecutor") Executor executor) {
         this.scopes = Objects.requireNonNull(scopes, "空间引用作用域端口不能为空。");
         this.bindings = Objects.requireNonNull(bindings, "空间引用事务端口不能为空。");
         this.registry = Objects.requireNonNull(registry, "空间注册服务不能为空。");
+        this.plugins = Objects.requireNonNull(plugins);
         this.executor = Objects.requireNonNull(executor, "空间引用业务执行器不能为空。");
     }
 
@@ -80,7 +78,7 @@ public final class StoreAgentMemoryReferences implements IAgentMemoryReferences 
      */
     @Override
     public boolean available(AgentScope scope) {
-        if (plugins != null && !plugins.isEnabled("agent.cognition")) {
+        if (!plugins.isEnabled("agent.cognition")) {
             return false;
         }
         var policy = scopes.read(scope);
@@ -133,17 +131,15 @@ public final class StoreAgentMemoryReferences implements IAgentMemoryReferences 
             // 2026/11/07：在首次实际读取前固定插件代次，停用再启用不能交付旧代引用。
             return CompletableFuture.supplyAsync(() -> {
                         requireEnabled(scope);
-                        return plugins == null ? null : plugins.capture("agent.cognition");
+                        return plugins.capture("agent.cognition");
                     }, executor)
                     .thenCompose(token -> Objects.requireNonNull(operation.get(), "空间引用事务阶段不能为空。")
                             .thenApplyAsync(value -> {
                                 requireEnabled(scope);
-                                if (token != null) {
-                                    try {
-                                        Objects.requireNonNull(plugins).check(token);
-                                    } catch (IllegalStateException changed) {
-                                        throw new AgentMemoryReferenceException(CHANGED);
-                                    }
+                                try {
+                                    plugins.check(token);
+                                } catch (IllegalStateException changed) {
+                                    throw new AgentMemoryReferenceException(CHANGED);
                                 }
                                 return value;
                             }, executor))

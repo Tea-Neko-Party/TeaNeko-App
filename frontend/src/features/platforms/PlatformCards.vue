@@ -12,7 +12,8 @@ import {usePageContext} from '../../app/pages/page-contracts'
 const {platforms, navigate} = usePageContext()
 // 2026/11/07：官方与扩展客户端共同展示，插件贡献可按真实归属筛选。
 const owner = ref('')
-const matching = computed(() => platforms.value.filter(item => !owner.value || item.pluginId === owner.value))
+const matching = computed(() => platforms.value.filter(item => !owner.value || item.pluginId === owner.value)
+  .sort((a, b) => Number(b.state === 'DISCONNECTED') - Number(a.state === 'DISCONNECTED')))
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', {hour12: false})
 </script>
 

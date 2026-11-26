@@ -1,7 +1,7 @@
 // 2026/11/06：聊天与定时器各自验证端点合同，未知响应保留原请求及草稿。
 export interface ChatReceipt { operationId: string; messageId: string; status: string; note: string }
 export interface TimerReceipt { operationId: string; timer: string; revision: number; paused: boolean; at: string; note: string }
-export interface TimerPending { id: string; change: { operationId: string; revision: number; paused: boolean } }
+interface TimerPending { id: string; change: { operationId: string; revision: number; paused: boolean } }
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid()

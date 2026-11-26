@@ -15,6 +15,7 @@ import org.zexnocs.teanekoagent.runtime.AgentScope;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.EasyDataStickerCatalog;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.IStickerAnalyzer;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.IStickerAssetStore;
@@ -33,6 +34,7 @@ import org.zexnocs.teanekoplugin.agent.expression.sticker.Stickers;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.TeaNekoStickerAnalyzer;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.WeightedStickerAdmission;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.file_config.AgentStickerFileConfig;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -44,7 +46,6 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -198,8 +199,7 @@ class StickerCollectionIntegrationTest {
             context.register(EasyDataStickerCatalog.class,LocalStickerAssets.class,WeightedStickerAdmission.class,Analyzer.class);context.refresh();
             // 2026/11/07：迁出后的真实素材端口使用明确的插件目录。
             analyzer = context.getBean(Analyzer.class);
-            var plugins = new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(() ->
-                    new org.zexnocs.teanekocore.plugin.PluginDescriptor("agent.expression", "4.9.0-l", 1, Set.of())));
+            var plugins = PluginRegistries.enabled(ExpressionPlugin.class);
             registry = new StickerExtensionRegistry(new BeanScanner(context, mock(ILogger.class)), plugins);
             // 2026/11/03：事件仅替换宿主边界，基础存储和文件仍是真实实现。
             // 2026/11/10：复用真实事务和文件端口，只替换宿主的来源就绪查询。

@@ -6,15 +6,19 @@ import org.zexnocs.teanekoapp.plugin.PluginContributionDirectory;
 import org.zexnocs.teanekocore.actuator.timer.TimerDisplay;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginOwned;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 停用插件的静态后台任务说明与查询缓存回归。
@@ -32,9 +36,8 @@ class PluginTimerContributionSourceTest {
         var classes = mock(IClassScanner.class);
         when(classes.getClassesWithAnnotation(PluginOwned.class)).thenReturn(Map.of(
                 Jobs.class, Jobs.class.getAnnotation(PluginOwned.class)));
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("test.type", "4.9.0-l", 1, Set.of()),
-                () -> new PluginDescriptor("test.method", "4.9.0-l", 1, Set.of())));
+        var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("test.type", "4.9.0-l", 1, Set.of()),
+                new PluginDescriptor("test.method", "4.9.0-l", 1, Set.of())));
         plugins.setEnabled("test.type", false);
         plugins.setEnabled("test.method", false);
         var directory = new PluginContributionDirectory(List.of(new PluginTimerContributionSource(classes)), plugins);

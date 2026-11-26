@@ -54,7 +54,7 @@ data class SemVer(val major: Int, val minor: Int, val patch: Int, val suffix: St
  * @return [SemVer]     解析后的语义化版本对象
  * @throws IllegalArgumentException 如果格式不正确
  */
-fun parseSemVer(v: String): SemVer {
+private fun parseSemVer(v: String): SemVer {
     val match = Regex("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?")
         .matchEntire(v.trim())
     requireNotNull(match) { "版本格式必须为 X.Y.Z 或 X.Y.Z-后缀。" }

@@ -1,13 +1,11 @@
 package org.zexnocs.teanekoplugin.agent.cognition.memory.recall;
 
-// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.core.env.Environment;
 import org.springframework.mock.env.MockEnvironment;
+import org.zexnocs.teanekoagent.runtime.AgentActorContext;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.MemoryFactConfig;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.SpringMemoryRecallDefaults;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryEventTime;
@@ -16,8 +14,6 @@ import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactSource;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactValue;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
-import org.zexnocs.teanekoagent.runtime.AgentActorContext;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 
@@ -25,13 +21,21 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+
+// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 验证懒读本地配置、失效后恢复及真实装配的 JSON 度量，不启动完整应用。
@@ -48,6 +52,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
  */
 @Timeout(10)
 class MemoryRecallConfigTest {
+    private static final MemoryRecallQuery ALL = new MemoryRecallQuery(null, null, Set.of(), Set.of(), List.of(), null, null, true);
+
     /** 验证构造不读取 Environment，默认策略与配置约定一致。 */
     @Test void defaultsAreLazyAndExplicit() {
         var environment = mock(Environment.class); new SpringMemoryRecallDefaults(environment); verifyNoInteractions(environment);
@@ -85,7 +91,7 @@ class MemoryRecallConfigTest {
             var mapper = new ObjectMapper().rebuild().enable(SerializationFeature.INDENT_OUTPUT).build();
             var service = new MemoryFactConfig().memoryRecallService((id, gen, max) -> CompletableFuture.completedFuture(new MemoryRecallScan(id, gen, List.of(evidence), true)),
                     MemoryRecallSettings::defaults, mapper, executor);
-            var result = service.recall(new MemoryRecallRequest(new MemoryNamespaceReference(scope, MemoryNamespaceId.SHARED, 0, 0), MemoryRecallQuery.all(),
+            var result = service.recall(new MemoryRecallRequest(new MemoryNamespaceReference(scope, MemoryNamespaceId.SHARED, 0, 0), ALL,
                     MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture().join();
             assertEquals(new ObjectMapper().writeValueAsString(List.of(evidence)).length(), result.characters()); assertFalse(executor.isShutdown());
         }

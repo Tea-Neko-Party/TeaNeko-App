@@ -75,8 +75,6 @@ function modelValue(index: number, name: string) {
 function modelType(adapter: string) { return modelCatalog.value.routes.find(route => route.id === adapter) }
 function editModel(index: number) {
   editingModelIndex.value = index
-  delete probes[modelValue(index, 'id')]
-  delete pings[modelValue(index, 'id')]
   modelDialogOpen.value = true
 }
 
@@ -104,7 +102,9 @@ async function runProbe(id: string, revision: string, kind: 'ping' | 'probe', re
   }
 }
 const configuredRoutes = computed(() => modelGroups.value.map(group => group.id))
-const modelStructuralLocked = computed(() => locked.value || !!structure.value || Object.entries(drafts).some(([path, value]) => path.startsWith('/models/') && value.action !== 'KEEP'))
+const modelStructuralLocked = computed(() => locked.value || dirty.value)
+const otherDrafts = computed(() => Object.entries(drafts).some(([path, value]) =>
+  value.action !== 'KEEP' && !path.startsWith(`/models/${editingModelIndex.value}/`)))
 const basicModelFields = new Set(['id', 'adapter', 'model', 'api-key', 'base-url', 'api-path', 'max-tokens', 'context-window-tokens', 'context-input-ratio', 'image-input', 'timeout-seconds'])
 // 2026/11/05：连接配置置于路由和模型参数之前，其余字段继续沿用原始声明顺序。
 const modelFieldOrder: Record<string, number> = {adapter: 0, 'base-url': 1, 'api-path': 2, id: 3}
@@ -126,7 +126,7 @@ const modelHelp: Record<string, string> = {
 function displayField(field: Field): Field {
   if (!props.modelMode) return field
   const name = field.path.split('/').at(-1)!
-  return {...field, description: modelHelp[name] ?? field.description}
+  return {...field, description: name === 'default-model-id' && !advanced.value ? '' : modelHelp[name] ?? field.description}
 }
 function choices(field: Field) {
   if (!props.modelMode) return undefined
@@ -311,12 +311,12 @@ async function save() {
 
 /** 2026/11/10：模型编辑完成后保存并应用；应用失败保留真实回执，不能报告运行配置已更新。 */
 async function saveModel() {
-  if (!dirty.value) { modelDialogOpen.value = false; return }
+  if (!dirty.value || (modelDialogOpen.value && !structure.value && otherDrafts.value)) { modelDialogOpen.value = false; return }
   await run(async () => {
     await commitEdits()
     if (receipt.value?.status === 'APPLIED') {
       modelDialogOpen.value = false
-      notice.value = '模型已保存并应用；新模型已加入 LLM 选择，继承默认的聊天从新请求开始使用当前默认模型。'
+      notice.value = '已保存并应用，新请求生效。'
     }
   })
 }
@@ -426,19 +426,26 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload)
         <ElEmpty v-if="!visibleSections.length && !busy" description="没有已开放的配置区" />
       </ElCard>
       <div v-if="view && pluginEnabled(view.pluginId) && (!pluginId || view.pluginId === pluginId)" class="settings-editor">
-        <ElCard shadow="never"><h2>{{ view.name }}</h2><code v-if="view.pluginId"><PluginLabel :plugin-id="view.pluginId" /></code>
-          <p v-if="view.description" class="config-description file-explanation">{{ view.description }}</p>
-          <ElTag :type="view.runtime.current && view.runtime.revision === view.revision ? 'success' : 'warning'">{{ view.runtime.current && view.runtime.revision === view.revision ? '运行与磁盘一致' : '磁盘与运行状态不同' }}</ElTag>
-          <!-- 2026/11/04：文件与字段说明直接显示，版本等技术细节仍由高级模式控制。 -->
-          <!-- 2026/11/10：模型页自动接续应用，普通文件页仍由用户单独应用。 -->
-          <p class="config-description">{{ modelMode ? '保存成功后自动应用，新请求使用新配置。' : '保存写入磁盘后仍需单独应用。' }}移除声明会恢复默认行为；预检不会请求远端 API。</p><p v-if="advanced" class="small revision">{{ view.exists ? '磁盘文件已存在' : '当前是未保存的模板' }} · 运行代次 {{ view.runtime.generation }}<br />磁盘版本：{{ view.revision }}<br />运行版本：{{ view.runtime.revision }}</p>
+        <component :is="modelMode ? 'section' : ElCard" :shadow="modelMode ? undefined : 'never'" :class="{'model-directory-settings': modelMode}">
+          <div v-if="modelMode" class="editor-heading model-directory-toolbar"><h3>已添加模型 · {{ modelGroups.length }}</h3><ModelTemplateEditor :catalog="modelCatalog" :configured="configuredRoutes" :disabled="modelStructuralLocked || (view.collectionSizes['/models'] ?? 0) >= 64" :has-default="!!drafts['/default-model-id']?.text" @append="appendModel" /></div>
+          <template v-else><h2>{{ view.name }}</h2><PluginLabel v-if="view.pluginId" :plugin-id="view.pluginId" /></template>
+          <p v-if="view.description && (!modelMode || advanced)" class="config-description file-explanation">{{ view.description }}</p>
+          <span class="file-state" :class="{'file-state-warning': !view.runtime.current || view.runtime.revision !== view.revision}">{{ view.runtime.current && view.runtime.revision === view.revision ? '运行与磁盘一致' : '磁盘与运行状态不同' }}</span>
+          <p v-if="!modelMode || advanced" class="config-description">{{ modelMode ? '保存后自动应用到新请求。' : '保存写入磁盘后仍需单独应用。' }}移除声明会恢复默认行为；预检不会请求远端 API。</p>
+          <p v-if="advanced" class="small revision">{{ view.exists ? '磁盘文件已存在' : '当前是未保存的模板' }} · 运行代次 {{ view.runtime.generation }}<br />磁盘版本：{{ view.revision }}<br />运行版本：{{ view.runtime.revision }}</p>
           <FileFieldEditor v-for="field in rootFields" :key="field.path" :field="displayField(field)" :draft="drafts[field.path]!" :disabled="locked || fieldLocked(field.path)" :advanced="advanced" :choices="choices(field)" @action="value => drafts[field.path]!.action = value" @text="value => editField(field, value)" />
-        </ElCard>
-        <div v-if="modelMode" class="editor-heading model-directory-toolbar"><h3>已添加模型 · {{ modelGroups.length }}</h3><ModelTemplateEditor :catalog="modelCatalog" :configured="configuredRoutes" :disabled="modelStructuralLocked || (view.collectionSizes['/models'] ?? 0) >= 64" :has-default="!!drafts['/default-model-id']?.text" @append="appendModel" /></div><p v-if="modelMode && structure" class="small muted">模型条目已加入草稿，保存成功后将自动应用。</p>
+        </component>
+        <p v-if="modelMode && structure" class="small muted">模型条目已加入草稿，保存后应用。</p>
         <!-- 2026/11/04：摘要目录不挂载全部表单；仅编辑选中模型，原文件草稿与事务保持统一。 -->
         <!-- 2026/11/05：编辑与真实检测独立，卡片只显示当前文件版本的结果。 -->
         <div v-if="modelMode" class="model-config-grid"><article v-for="group in modelGroups" :key="group.index" class="model-summary-card">
-          <button class="model-summary-open" :disabled="locked || !!probing" @click="editModel(group.index)"><div class="model-summary-heading"><ModelIcon :icon="modelType(group.adapter)?.icon" :name="modelType(group.adapter)?.name ?? group.adapter" /><strong>{{ group.id || '未命名路由' }}</strong><ElTag v-if="drafts['/default-model-id']?.text === group.id" size="small" type="success">默认</ElTag></div><p>{{ modelValue(group.index, 'model') || '尚未填写型号' }}</p><small class="muted">{{ modelType(group.adapter)?.name ?? group.adapter }} · 输出 {{ modelValue(group.index, 'max-tokens') }} token</small><small class="muted">上下文 {{ modelValue(group.index, 'context-window-tokens') }} token</small></button>
+          <button class="model-summary-open" :disabled="locked || !!probing" @click="editModel(group.index)">
+            <span class="model-summary-heading"><ModelIcon :icon="modelType(group.adapter)?.icon" :name="modelType(group.adapter)?.name ?? group.adapter" />
+              <strong>{{ group.id || '未命名路由' }}</strong><ElTag v-if="drafts['/default-model-id']?.text === group.id" size="small" type="success">默认</ElTag>
+              <span>{{ modelValue(group.index, 'model') || '尚未填写型号' }}</span><span class="small model-edit-action">编辑</span>
+            </span>
+            <small v-if="advanced" class="muted">{{ modelType(group.adapter)?.name ?? group.adapter }} · 输出 {{ modelValue(group.index, 'max-tokens') }} / 上下文 {{ modelValue(group.index, 'context-window-tokens') }} token</small>
+          </button>
           <!-- 2026/11/10：一个按钮并行检查网关与生成，Ping 成功不能覆盖模型失败。 -->
           <div class="model-probe-actions">
             <ElTag :type="probes[group.id]?.status === 'SUCCESS' ? 'success' : probes[group.id]?.status === 'FAILED' ? 'danger' : 'info'">{{ probing === group.id && !probes[group.id] ? '模型检测中' : probes[group.id]?.status === 'SUCCESS' ? '模型检测成功' : probes[group.id]?.status === 'FAILED' ? '模型检测失败' : '未检测' }}</ElTag>
@@ -449,17 +456,20 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload)
               <strong>网关 Ping：</strong>{{ pings[group.id]?.status === 'REACHABLE' ? `${pings[group.id]?.elapsedMillis} ms · HTTP ${pings[group.id]?.httpStatus}` : pings[group.id]?.status === 'FAILED' ? '未连通' : '检测中…' }}
             </p>
             <p v-if="probes[group.id]?.elapsedMillis !== undefined"><strong>模型耗时：</strong>{{ probes[group.id]?.elapsedMillis }} ms</p>
-            <p v-if="pings[group.id]" class="small muted">{{ pings[group.id]?.reason }}</p>
-            <p v-if="probes[group.id]" class="small" :class="probes[group.id]?.status === 'FAILED' ? 'model-probe-error' : 'muted'">{{ probes[group.id]?.reason }}</p>
+            <details v-if="pings[group.id] || probes[group.id]" :open="pings[group.id]?.status === 'FAILED' || probes[group.id]?.status === 'FAILED'">
+              <summary>检测详情</summary>
+              <p v-if="pings[group.id]" class="small muted">{{ pings[group.id]?.reason }}</p>
+              <p v-if="probes[group.id]" class="small" :class="probes[group.id]?.status === 'FAILED' ? 'model-probe-error' : 'muted'">{{ probes[group.id]?.reason }}</p>
+            </details>
           </div>
         </article></div>
-        <ElDialog v-model="modelDialogOpen" title="编辑模型" width="min(760px, 95vw)" :close-on-click-modal="false"><ElAlert v-if="error" :title="error" type="error" :closable="false" /><p class="small muted">点击完成编辑将立即保存。YAML 会重新排版，原注释不保留；未修改的密钥和环境模板保留。保存成功后自动应用，新请求使用新配置。</p>
+        <ElDialog v-model="modelDialogOpen" title="编辑模型" class="model-form-dialog" width="min(760px, 95vw)" :close-on-click-modal="false"><ElAlert v-if="error" :title="error" type="error" :closable="false" /><p class="small muted">{{ otherDrafts ? '其他位置也有未保存的修改。关闭后可在“本次修改”核对并统一保存。' : '保存后对新请求生效。YAML 会重新排版，未修改的密钥和环境模板保留。' }}</p>
         <ElCard v-for="group in editingGroup ? [editingGroup] : []" :key="group.index" shadow="never" class="model-config-card"><div class="editor-heading"><h3>{{ modelType(group.adapter)?.name ?? (group.id || '未命名模型') }}</h3><ElButton type="danger" text :disabled="modelStructuralLocked" @click="remove({path: '/models', label: '模型', maximum: 64}, group.index)">删除模型</ElButton></div>
           <p class="small muted">服务地址和接口路径可直接查看与修改；检测同时检查 HTTP Ping 延迟并发起一次真实模型请求。</p>
           <template v-for="field in modelFields(group.fields)" :key="field.path"><div v-if="field.path.endsWith('/model')" class="settings-field"><div><label>{{ field.label }}</label><p class="config-description">{{ displayField(field).description }}</p></div><ModelNamePicker :model-value="drafts[field.path]!.text" :names="modelType(group.adapter)?.models ?? []" :disabled="locked || fieldLocked(field.path)" :label="field.label" @update:model-value="value => editField(field, value)" @select="value => selectModel(group.index, value)" /></div><FileFieldEditor v-else :field="displayField(field)" :draft="drafts[field.path]!" :disabled="locked || fieldLocked(field.path)" :advanced="advanced" :inputs="modelCatalog.inputs" :choices="choices(field)" @action="value => drafts[field.path]!.action = value" @text="value => editField(field, value)" @error="value => fieldErrors[field.path] = value" /></template>
           <ElAlert v-for="message in Object.entries(fieldErrors).filter(([path, value]) => path.startsWith(`/models/${group.index}/`) && value).map(([, value]) => value)" :key="message" :title="message" type="error" :closable="false" />
         </ElCard>
-        <template #footer><ElButton type="primary" :disabled="locked" :loading="busy" @click="saveModel">完成编辑并保存</ElButton></template></ElDialog>
+        <template #footer><ElButton type="primary" :disabled="locked" :loading="busy" @click="saveModel">{{ otherDrafts ? '保留草稿并返回' : '完成编辑并保存' }}</ElButton></template></ElDialog>
         <ElCard v-for="collection in modelMode ? [] : view.collections" :key="collection.path" shadow="never"><h3>{{ collection.label }} · {{ view.collectionSizes[collection.path] ?? 0 }} / {{ collection.maximum }}</h3>
           <p class="config-description">集合增删需单独保存。新增条目应包含本模块必填字段；模型样板请到“模型配置”选择。</p>
           <div class="editor-actions"><template v-if="advanced"><ElButton v-for="index in (view.collectionSizes[collection.path] ?? 0)" :key="index" :disabled="locked || !!structure" @click="remove(collection, index - 1)">删除第 {{ index }} 项</ElButton></template>
@@ -468,7 +478,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload)
         </ElCard>
         <ElCard v-if="dirty" shadow="never"><h3>本次修改</h3><ul><li v-for="line in summary" :key="line" class="small revision">{{ line }}</li></ul><p class="small muted">保存将重新排版 YAML，原注释不会保留。未修改的值、环境模板和未知配置项保留。</p></ElCard>
         <ElCard v-if="pending" shadow="never" class="pending-operation"><h3>原操作尚待确认</h3><p class="small revision">操作编号：{{ pending.body.operationId }}</p><p class="small muted">连接中断不代表写入失败。先查询原回执；如尚无记录，可使用原请求重试。</p><ElButton :disabled="busy" @click="query">查询原操作</ElButton><ElButton :disabled="busy" @click="run(deliver)">原样重试</ElButton></ElCard>
-        <div class="editor-actions"><ElButton v-show="advanced" :disabled="locked || !dirty" @click="validate">仅预检</ElButton><ElButton type="primary" :disabled="locked || !dirty" @click="save">{{ modelMode ? '保存并应用' : '保存到磁盘' }}</ElButton><ElButton :disabled="locked || dirty || !view.exists" @click="apply">{{ view.application === 'RESTART' ? '确认重启要求' : '应用磁盘配置' }}</ElButton><ElButton v-if="dirty" :disabled="busy" @click="discard">放弃修改</ElButton><RefreshButton v-else :disabled="busy" label="重新读取配置文件" @click="discard" /></div>
+        <div class="editor-actions"><ElButton v-show="advanced" :disabled="locked || !dirty" @click="validate">仅预检</ElButton><ElButton type="primary" :disabled="locked || !dirty" @click="save">{{ modelMode ? '保存并应用全部修改' : '保存到磁盘' }}</ElButton><ElButton :disabled="locked || dirty || !view.exists" @click="apply">{{ view.application === 'RESTART' ? '确认重启要求' : '应用磁盘配置' }}</ElButton><ElButton v-if="dirty" :disabled="busy" @click="discard">放弃修改</ElButton><RefreshButton v-else :disabled="busy" label="重新读取配置文件" @click="discard" /></div>
         <ElCard v-if="receipt && (advanced || receipt.status === 'INDETERMINATE')" shadow="never" class="operation-receipt"><h3>{{ statusNames[receipt.status] ?? receipt.status }}</h3><p>{{ receipt.note }}</p><p>操作编号：{{ receipt.operationId }}</p><p>{{ new Date(receipt.at).toLocaleString('zh-CN') }}{{ receipt.replayed ? ' · 原结果重放' : '' }} · 历史回执不代表当前进程或磁盘仍是同一状态。</p><ElButton :disabled="busy" @click="query">查询此回执</ElButton></ElCard>
       </div>
       <!-- 2026/11/07：系统模型配置只提示本机文件授权，不把缺失入口误导为业务插件开关。 -->

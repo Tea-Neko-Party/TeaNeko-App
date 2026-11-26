@@ -14,16 +14,14 @@
 
 # 二. 响应流程
 
-```markdown
-1. SenderService 发送前调用 ResponseService.register(echo, key, sendData)。
-2. 外部平台返回响应，客户端适配器构造 ResponseData 并推送 ResponseEvent。
-3. ResponseService.onResponseEvent(...) 读取 echo、success 和 rawData。
-4. 如果 echo 未注册，记录错误日志并忽略该响应。
-5. 如果 sendData.responseType 有效且 rawData 非空，使用 object mapper 转为 List<responseType>。
-6. 调用 ITaskService.complete(key, new TaskResult<>(success, parsedData))。
-7. 如果转换失败，调用 forceCompleteExceptionally(key, exception) 并记录报告日志。
-8. SenderService 在 future 完成后 unregister echo。
-```
+1. 发送前登记 `echo`、原任务和响应类型。标准 `SentEvent` 在交付客户端时开放本次尝试的回执认领。
+2. OneBot 将回执交给 `IResponseService.receive`。来源和 `echo` 匹配后，只有首条回执能认领本次发送。回执事件及其直接异步监听借用原任务名额，监听器另行提交的任务仍须正常准入。
+3. 结算监听器按声明类型解析结果，提交给原任务。回执解码失败、通知被取消或中途失败导致无法结算时，以不可重试异常结束原发送。
+4. 原任务和监听器登记的业务均收尾后，归还名额并清除登记。调用方已超时时，迟到回执只完成清理。
+
+手动登记和未使用标准发送事件的适配器沿用普通事件准入。OneBot 的消息、回执和写入各自仍有独立的传输容量限制。
+
+OneBot 按原策略重试时给新报文分配新的协议 `echo`。前一次的重复回执不能结算下一次发送。事件监听器继续看到最初的逻辑 `echo`。
 
 # 三. 数据结构
 
@@ -38,7 +36,8 @@
 | API | 说明 |
 |---|---|
 | `IResponseService.register(String, UUID, ISendData<?>)` | 注册一个待响应的发送请求。 |
-| `IResponseService.unregister(String)` | 删除一个 echo 的注册信息，通常由发送 future 完成回调执行。 |
+| `IResponseService.receive(source, event, events)` | 客户端适配器按来源递交已收到的回执，返回包含异步监听收尾的阶段。 |
+| `IResponseService.unregister(String)` | 解除手动登记。标准发送在任务物理收尾时关闭自己的登记，同时清理当前协议 echo。 |
 | `ResponseService.onResponseEvent(ResponseEvent)` | 事件监听入口，优先级为 `Integer.MIN_VALUE`。 |
 | `IMessageSendResponseData.getMessageId()` | 获取发送成功后的平台消息 ID。 |
 | `IPlatformUserResponseData.getPlatformUserId()` | 获取平台用户唯一 ID。 |

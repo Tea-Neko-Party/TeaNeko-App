@@ -4,6 +4,7 @@ package org.zexnocs.teanekoagent.llm.framework.model;
 
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import org.junit.jupiter.api.Test;
 import org.zexnocs.teanekoagent.llm.file_config.interfaces.ILLMFileConfigService;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
@@ -16,9 +17,7 @@ import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -71,7 +70,7 @@ class LLMModelServiceBoundaryTest {
     @Test
     void latePluginAccessInjectionKeepsDiscoveredModelsCallable() throws Exception {
         clearInvocations(scanner);
-        service.installPluginAccess(new PluginAccess(new PluginRegistry(List.of())));
+        service.installPluginAccess(new PluginAccess(PluginRegistries.enabled()));
         try {
             var result = service.call(route, new LLMPrompt(List.of())).asStage().toCompletableFuture();
             var response = mock(ILLMResult.class);

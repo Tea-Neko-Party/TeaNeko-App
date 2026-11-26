@@ -1,21 +1,5 @@
 package org.zexnocs.teanekoplugin.agent.expression.expression;
 
-import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
-
-// 2026/11/07：隔离目录复用生产插件注解，不创建业务入口实例。
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
-
-import org.zexnocs.teanekoagent.runtime.delivery.ReplyCoordinator;
-// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
-
-import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionFeature;
-import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionReplyProtocol;
-import org.zexnocs.teanekoplugin.agent.expression.expression.NativeFaceService;
-import org.zexnocs.teanekoplugin.agent.expression.expression.TextReplyDirective;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-
 import org.aopalliance.intercept.MethodInterceptor;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
@@ -23,7 +7,6 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.zexnocs.teanekoagent.runtime.delivery.AgentReplyPlan.Mode;
 import org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionResult;
 import org.zexnocs.teanekoagent.llm.framework.message.LLMAssistantMessage;
 import org.zexnocs.teanekoagent.llm.framework.message.LLMMessageCodec;
@@ -36,24 +19,51 @@ import org.zexnocs.teanekoagent.runtime.AgentActivity;
 import org.zexnocs.teanekoagent.runtime.AgentActorContext;
 import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
 import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoagent.runtime.delivery.AgentReplyPlan.Mode;
+import org.zexnocs.teanekoagent.runtime.delivery.ReplyCoordinator;
 import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptFragment;
 import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptInput;
 import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptTranscript;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionDelays;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
+import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+
+// 2026/11/07：隔离目录复用生产插件注解，不创建业务入口实例。
+// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 核验注解代理、扩展分派、语义历史与取消后的真实顺序。
@@ -107,10 +117,8 @@ class ExpressionProtocolTest {
         context.getBeanFactory().registerSingleton("mapper",JsonMapper.builder().build());
         context.getBeanFactory().registerSingleton("virtualExecutor",mock(ExecutorService.class));context.getBeanFactory().registerSingleton("taskExecutor",mock(ScheduledExecutorService.class));
         context.getBeanFactory().registerSingleton("scanner",new BeanScanner(context,mock(ILogger.class)));
-        var plugins=new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(
-                ()->new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent","1",1,Set.of(),true),
-                ()->new org.zexnocs.teanekocore.plugin.PluginDescriptor("test.extra","1",1,Set.of()),
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin.class)::descriptor));
+        var plugins=PluginRegistries.enabled(List.of(new PluginDescriptor("test.extra","1",1,Set.of())),
+                ExpressionPlugin.class);
         context.getBeanFactory().registerSingleton("plugins",plugins);
         context.getBeanFactory().registerSingleton("faces", mock(NativeFaceService.class));
         context.register(org.zexnocs.teanekoplugin.agent.expression.expression.configuration.AgentExpressionConfig.class,ExpressionFeature.class);

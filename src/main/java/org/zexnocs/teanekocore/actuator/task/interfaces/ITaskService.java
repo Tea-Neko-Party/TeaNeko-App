@@ -4,10 +4,12 @@ package org.zexnocs.teanekocore.actuator.task.interfaces;
 
 import lombok.NonNull;
 import org.zexnocs.teanekocore.actuator.task.TaskConfig;
+import org.zexnocs.teanekocore.actuator.task.TaskExecution;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskDuplicateKeyException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskIllegalStateException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskNotFoundException;
+import org.zexnocs.teanekocore.event.EventService.ReceiptNotification;
 import org.zexnocs.teanekocore.framework.function.IMethodCallable;
 
 import java.util.UUID;
@@ -23,12 +25,29 @@ import java.util.UUID;
  * <p>主动完成一个任务：
  * 1. 在 {@code callable} 中直接返回结果
  * 2. 可以使用随机 key
+ * <br>2026/11/21：支持已登记发送的回执沿用原任务名额。
  *
  * @author zExNocs
  * @date 2026/02/13
  * @since 4.0.0
+ * @version 4.9.1-l
  */
 public interface ITaskService {
+    /**
+     * @param key 正在当前任务调用栈执行的原任务编号
+     * @return 供协议适配器在本次实际发送时登记的认领凭据
+     * @throws IllegalStateException 原任务不在当前调用栈或已停止时
+     */
+    TaskExecution.ExternalAttempt currentExternalAttempt(UUID key);
+
+    /**
+     * 在已认领的回执名额内调度本次事件分发或其直接异步监听。
+     * @param receipt 已就绪的回执名额
+     * @param notification 事件服务为本次分发或直属监听登记的通知
+     * @return 保留任务阶段、插件守卫与实际完成信号的通知任务
+     */
+    TaskFuture<ITaskResult<Void>> subscribeNotification(TaskExecution.Receipt receipt, ReceiptNotification notification);
+
     // -------------- 注册任务 --------------
     /**
      * 使用一个完整的 ITaskConfig 来注册一个任务。

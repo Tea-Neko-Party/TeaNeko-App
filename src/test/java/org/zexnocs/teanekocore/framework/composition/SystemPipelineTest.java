@@ -48,7 +48,6 @@ class SystemPipelineTest {
         try (var control = ExecutionControl.create()) {
             var result = pipeline.execute(new Entity(new EntityId("ordered")), control).toCompletableFuture().join();
             assertEquals(List.of("m-independent", "z-seed", "a-consumer"), result.executedSystems());
-            assertEquals(result.executedSystems(), pipeline.systemIds());
             assertEquals("count=4", result.snapshot().require(LABEL));
         }
     }

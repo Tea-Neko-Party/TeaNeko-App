@@ -22,11 +22,12 @@ import java.util.Objects;
  * <br>2026/11/04：按依赖方向与组件职责迁移包位置，保留原协议、持久标识和业务行为。
  * <br>2026/11/07：接入插件归属与独立贡献，保留原权限及执行契约。
  * <br>2026/11/08：完整持久配置经过声明式迁移和实时资格过滤，不以页面投影生成运行装配。
+ * <br>2026/11/21：读取策略时仅校验一次本轮装配。
  *
  * @author zExNocs
  * @date 2026/10/28
  * @since 4.5.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public final class ConfigDataAgentScopePolicy implements IAgentScopePolicyPort {
@@ -61,7 +62,7 @@ public final class ConfigDataAgentScopePolicy implements IAgentScopePolicyPort {
                 .map(config -> {
                     // 2026/11/08：完整原文用于迁移及校验，页面隐藏不会丢失运行资格或受保护参数。
                     var registry = components.getObject();
-                    var assembly = registry.effective(registry.normalizeConfiguration(mapper.writeValueAsString(config)));
+                    var assembly = registry.effectiveConfiguration(mapper.writeValueAsString(config));
                     var policy = config.toPolicy();
                     // 2026/11/07：认证路由绑定持久原文摘要；运行装配另用有效组件摘要识别插件变化。
                     String route = !assembly.legacy() && assembly.settings("llm").path("source").asString().equals("custom")

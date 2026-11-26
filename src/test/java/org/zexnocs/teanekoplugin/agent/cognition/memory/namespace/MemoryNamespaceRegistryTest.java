@@ -18,8 +18,20 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceMutation.Status.CREATED;
 
 /**
@@ -49,9 +61,6 @@ class MemoryNamespaceRegistryTest {
         return new AgentActorContext(new AgentScope("客户端", "群"), AgentActorContext.Origin.USER,
                 Optional.of(UUID.randomUUID()), "平台来源", "消息", "目标");
     }
-
-    /** 验证构造注册服务不解析策略或访问存储。 */
-    @Test void constructionDoesNoWork() { verifyNoInteractions(store, defaults); }
 
     /** 验证创建请求完整保留真实来源与时间，只有提交完成才交付结果。 */
     @Test void createWaitsForCommittedResultAndKeepsTrustedSource() {

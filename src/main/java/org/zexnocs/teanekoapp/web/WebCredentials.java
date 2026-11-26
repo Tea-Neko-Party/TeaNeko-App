@@ -26,7 +26,11 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.*;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * 根凭据验证与代次管理；普通同值重载保留随机值，变更及重启使旧会话失效。
@@ -147,7 +151,7 @@ public final class WebCredentials implements AuthenticationProvider {
     }
 
     /**
-     * 限制每分钟单地址五次、全局三十次，记录最多二千零四十八地址。
+     * 限制每分钟单地址五次、全局三十次。
      * @param remote 实际传输地址，不采信客户端转发头
      * @return 本次是否允许尝试
      */
@@ -176,9 +180,6 @@ public final class WebCredentials implements AuthenticationProvider {
         attempts.values().removeIf(window -> window.minute() != minute);
         String key = bucket + ":ip:" + remote;
         String globalKey = bucket + ":global";
-        if (!attempts.containsKey(key) && attempts.size() >= 2048) {
-            return false;
-        }
         var global = attempts.getOrDefault(globalKey, new Window(minute, 0));
         var local = attempts.getOrDefault(key, new Window(minute, 0));
         if (global.count() >= globalLimit || local.count() >= localLimit) {
@@ -191,16 +192,11 @@ public final class WebCredentials implements AuthenticationProvider {
 
     /**
      * 2026/11/04：已声明客户端的空白令牌允许任意值或缺省认证头，未声明客户端仍拒绝。
-     * @param client 路径中明确的机器客户端
+     * @param secret 此次快照中已声明的机器令牌，未登记时为空引用
      * @param authorization 独立机器凭据头
      * @return 当前配置是否允许该握手
      */
-    boolean machine(String client, @Nullable String authorization) {
-        var config = settings();
-        if (!config.enabled()) {
-            return true;
-        }
-        String secret = config.machineTokens().get(client);
+    static boolean machine(@Nullable String secret, @Nullable String authorization) {
         // 2026/11/04：空白只作用于明确声明的客户端，不扩大为所有客户端匿名接入。
         if (secret != null && secret.isBlank()) {
             return true;

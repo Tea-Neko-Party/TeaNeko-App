@@ -6,7 +6,7 @@ import PluginLabel from '../../shared/plugins/PluginLabel.vue'
 import {computed, ref, watch} from 'vue'
 import {ElAlert, ElDrawer, ElEmpty, ElInput, ElOption, ElSelect, ElTag} from 'element-plus'
 import {ApiError} from '../../shared/api/client'
-import RefreshButton from '../../shared/components/RefreshButton.vue'
+import {useConsolePreferences} from '../../shared/state/console-preferences'
 import PluginFilter from '../../shared/plugins/PluginFilter.vue'
 import {
   pluginAvailability,
@@ -21,6 +21,7 @@ interface SystemDoc {pluginId?: string | null; id: string; phase: string; requir
 interface ComponentDoc {pluginId?: string | null; id: string; name: string; description: string; version: number; requires: string[]; systems: SystemDoc[]; fields: Field[]}
 interface Parameter {type: string; description: string; required?: string[]; properties?: Record<string, Parameter>}
 interface ToolDoc {pluginId?: string | null; name: string; description: string; clients: string[]; conditional: boolean; parameters: Parameter}
+const {advanced} = useConsolePreferences()
 const props = defineProps<{mode: 'components' | 'tools'}>()
 const {request} = usePluginRequests(() => props.mode)
 const emit = defineEmits<{expired: []}>()
@@ -75,6 +76,7 @@ async function load() {
   } finally { if (current === generation) busy.value = false }
 }
 watch(() => props.mode, () => { search.value = ''; client.value = ''; detailOpen.value = false; void load() }, {immediate: true})
+defineExpose({refresh: load})
 </script>
 
 <template>
@@ -86,16 +88,15 @@ watch(() => props.mode, () => { search.value = ''; client.value = ''; detailOpen
         <ElOption label="通用" :value="0" />
         <ElOption v-for="name in clientOptions" :key="name" :label="name" :value="name" />
       </ElSelect>
-      <RefreshButton :disabled="busy" @click="load" />
     </div>
     <ElAlert v-if="error" :title="error" type="error" :closable="false" />
-    <div class="api-directory-caption"><p class="small muted">{{ mode === 'components' ? '按需装配组件，点击查看参数与执行系统。' : '选择客户端查看专用工具，或选择通用工具。' }}</p><span class="small muted">{{ mode === 'components' ? visibleComponents.length : visibleTools.length }} 项</span></div>
+    <p class="small muted">{{ mode === 'components' ? visibleComponents.length : visibleTools.length }} 项</p>
     <div v-if="mode === 'components'" class="api-docs-grid">
       <article v-for="item in visibleComponents" :key="item.id" class="api-docs-card">
-        <button class="api-docs-summary component-summary" @click="showDetail(item.id)" :aria-label="'查看组件 ' + item.name">
-          <header><div><h3>{{ item.name }}</h3><code>{{ item.id }}</code><code v-if="item.pluginId"><PluginLabel :plugin-id="item.pluginId" /></code></div><ElTag size="small">{{ item.id === 'llm' ? '必要' : '组件' }}</ElTag></header>
+        <button class="api-docs-summary" @click="showDetail(item.id)" :aria-label="'查看组件 ' + item.name">
+          <header><div><h3>{{ item.name }}</h3><code v-if="advanced">{{ item.id }}</code><code v-if="item.pluginId"><PluginLabel :plugin-id="item.pluginId" /></code></div><ElTag size="small">{{ item.id === 'llm' ? '必要' : '组件' }}</ElTag></header>
           <p class="api-docs-brief">{{ item.description }}</p>
-          <p class="component-dependencies small"><span class="muted">依赖</span> {{ item.requires.map(id => components.find(entry => entry.id === id)?.name ?? id).join('、') || '无' }}</p>
+          <p v-if="advanced && item.requires.length" class="component-dependencies small"><span class="muted">依赖</span> {{ item.requires.map(id => components.find(entry => entry.id === id)?.name ?? id).join('、') || '无' }}</p>
           <footer><span>{{ item.systems.length }} 个系统 · {{ item.fields.length }} 个参数</span><span class="api-docs-link">查看详情 →</span></footer>
         </button>
       </article>

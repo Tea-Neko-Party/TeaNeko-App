@@ -9,9 +9,9 @@ export interface PluginItem {
   dependencies: string[]; requiredClients: string[]
   contributions: PluginContribution[]
 }
-export interface PluginContribution {pluginId: string; kind: string; id: string; name: string; description: string}
-export interface PluginCatalog {revision: string; items: PluginItem[]}
-export interface PluginPage {
+interface PluginContribution {pluginId: string; kind: string; id: string; name: string; description: string}
+interface PluginCatalog {revision: string; items: PluginItem[]}
+interface PluginPage {
   key: string; pluginId: string
   page: {id: string; title: string; description: string; moduleKey: string; order: number; managementResources: string[]}
 }
@@ -52,10 +52,10 @@ export class PluginRequestSuperseded extends Error {
 }
 
 /** 2026/11/07：读取与回执绑定当前页面、目标和插件代次，关闭后重新开启也不接受旧响应。 */
-export function usePluginRequests(identity: () => string = () => '') {
+export function usePluginRequests(identity: () => string = () => '', eligibility: () => unknown = () => pluginAvailability.value) {
   let generation = 0
   let disposed = false
-  watch(pluginAvailability, () => { generation++ }, {flush: 'sync'})
+  watch([eligibility, identity], () => { generation++ }, {flush: 'sync'})
   onScopeDispose(() => { disposed = true })
   const capture = () => {
     const current = generation, target = identity()

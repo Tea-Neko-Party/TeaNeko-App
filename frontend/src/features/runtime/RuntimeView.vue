@@ -20,7 +20,8 @@ import {
   ElSwitch,
   ElTag
 } from 'element-plus'
-import {ApiError, request} from '../../shared/api/client'
+import {request} from '../../shared/api/client'
+import {usePageAction} from '../../shared/lifecycle/page-action'
 import DetailPanel from '../../shared/components/DetailPanel.vue'
 import PluginFilter from '../../shared/plugins/PluginFilter.vue'
 import {pluginCatalog, pluginEnabled} from '../../shared/plugins/plugin-console'
@@ -41,8 +42,7 @@ interface Pending { id: string; change: { operationId: string; revision: number;
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ expired: [] }>()
 const panel = ref('timers')
-const busy = ref(false)
-const error = ref('')
+const {busy, error, run} = usePageAction(() => emit('expired'), '运行管理请求未完成。')
 const notice = ref('')
 const auto = ref(false)
 const timers = ref<TimerPage>()
@@ -53,6 +53,8 @@ const displayedLogs = ref<Log[]>([])
 const runState = ref('')
 const runSearch = ref('')
 const runPlugin = ref('')
+const appliedRuns = ref({state: '', search: '', pluginId: ''})
+const viewingOlderRuns = ref(false)
 // 2026/11/07：归属筛选交给服务端分页，已缓存内容同时随插件资格立即隐藏。
 const pluginOptions = computed(() => pluginCatalog.value.items.filter(item => item.enabled).map(item => ({pluginId: item.id})))
 const visibleTimers = computed(() => (timers.value?.items ?? []).filter(item => pluginEnabled(item.pluginId)))
@@ -84,17 +86,6 @@ function query(action: string, values: object = {}) {
   return { action, after: '', before: 0, limit: 50, instance: '', state: '', search: '', id: null, change: null, operationId: null, ...values }
 }
 
-async function run(action: () => Promise<void>) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try { await action() }
-  catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '运行管理请求未完成。'
-    if (failure instanceof ApiError && failure.status === 401) emit('expired')
-  } finally { busy.value = false }
-}
-
 async function loadTimers(more = false) {
   timers.value = await call<TimerPage>('runtime', query('TIMERS', {...appliedTimers.value, after: more ? timers.value?.next ?? '' : ''}))
 }
@@ -110,12 +101,21 @@ async function applyTimerFilters(category = timerFilters.category) {
 async function loadRuns(more = false) {
   // 2026/11/07：管理调用的真实占用可独立查看；逻辑超时后仍显示正在收尾的工作。
   const [tasks, calls] = await Promise.all([
-    call<RunPage>('runtime', query('RUNS', { before: more ? runs.value?.next ?? 0 : 0, instance: runs.value?.instance ?? '', state: runState.value, search: runSearch.value, pluginId: runPlugin.value })),
+    call<RunPage>('runtime', query('RUNS', { before: more ? runs.value?.next ?? 0 : 0, instance: runs.value?.instance ?? '', ...appliedRuns.value })),
     request<ManagementCall[]>('management-calls')
   ])
+  viewingOlderRuns.value = more && !tasks.reset
+  if (viewingOlderRuns.value && tasks.instance === runs.value?.instance) {
+    tasks.items = [...new Map([...runs.value.items, ...tasks.items].map(item => [item.id, item])).values()]
+  }
   runs.value = tasks
   managementCalls.value = calls
   if (runs.value.reset) notice.value = '进程已更换，任务窗口已重置。'
+}
+
+async function filterRuns() {
+  appliedRuns.value = {state: runState.value, search: runSearch.value, pluginId: runPlugin.value}
+  await run(() => loadRuns())
 }
 
 async function loadLogs(reset = false) {
@@ -228,10 +228,10 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <p v-if="advanced" class="small revision">{{ item.requestId }}</p>
       </ElCard>
       <DetailPanel title="任务状态说明"><p>这里只跟踪 Core 任务。完整模型交互与消息发送进度请查看 Agent 活动时间线。</p></DetailPanel>
-      <div class="agent-toolbar"><PluginFilter v-model="runPlugin" :items="pluginOptions" /><label>任务状态<ElSelect v-model="runState" aria-label="任务状态"><ElOption label="全部状态" value="" /><ElOption v-for="state in ['QUEUED', 'RUNNING', 'WAITING_RESULT', 'SUCCESS', 'FAILED']" :key="state" :label="stateNames[state]" :value="state" /></ElSelect></label><label>任务名称<ElInput v-model="runSearch" maxlength="256" aria-label="任务名称筛选" /></label><ElButton :disabled="busy" @click="run(() => loadRuns())">筛选任务</ElButton></div>
+      <div class="agent-toolbar"><PluginFilter v-model="runPlugin" :items="pluginOptions" /><label>任务状态<ElSelect v-model="runState" aria-label="任务状态"><ElOption label="全部状态" value="" /><ElOption v-for="state in ['QUEUED', 'RUNNING', 'WAITING_RESULT', 'SUCCESS', 'FAILED']" :key="state" :label="stateNames[state]" :value="state" /></ElSelect></label><label>任务名称<ElInput v-model="runSearch" maxlength="256" aria-label="任务名称筛选" @keyup.enter="filterRuns" /></label><ElButton :disabled="busy" @click="filterRuns">筛选任务</ElButton></div>
       <p v-if="runs" class="small muted">进程窗口始于 {{ date(runs.startedAt) }} · 已淘汰 {{ runs.dropped }} 项；窗口不保存到数据库。</p>
       <ElCard v-for="item in visibleRuns" :key="item.id" shadow="never" class="runtime-card"><div class="editor-heading"><h3>{{ item.name }}</h3><ElTag>{{ stateNames[item.state] ?? item.state }}</ElTag></div><ElTag v-if="item.pluginId" type="info"><PluginLabel :plugin-id="item.pluginId" /></ElTag><p>{{ item.stage }}</p><p class="small muted">注册：{{ date(item.createdAt) }}<br />开始：{{ date(item.startedAt) }}<br />原回执结束：{{ date(item.finishedAt) }}</p><p class="small revision">{{ item.id }}</p></ElCard>
-      <ElEmpty v-if="runs && !visibleRuns.length" description="当前窗口没有匹配任务" /><ElButton v-if="runs?.more" :disabled="busy" @click="auto = false; run(() => loadRuns(true))">读取更早任务</ElButton>
+      <ElEmpty v-if="runs && !visibleRuns.length" description="当前窗口没有匹配任务" /><ElButton v-if="runs?.more" :disabled="busy" @click="auto = false; run(() => loadRuns(true))">加载更早任务</ElButton><ElButton v-if="viewingOlderRuns" :disabled="busy" @click="run(() => loadRuns())">回到最新</ElButton>
     </template>
     <template v-else>
       <DetailPanel title="日志窗口说明"><p>显示启动后的最近日志，页面最多保留 300 条。请求号、聊天与插件筛选依赖来源提供的结构化字段。</p></DetailPanel>

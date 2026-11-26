@@ -37,19 +37,16 @@ import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekoplugin.agent.automation.AutomationPlugin;
 import org.zexnocs.teanekoplugin.agent.automation.skill.SkillComponent;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -115,8 +112,7 @@ class ScopedLLMRouteSourceTest {
         }
         when(componentScanner.getBeansWithAnnotationAndInterface(TeaNekoAgentComponent.class, IAgentComponent.class))
                 .thenReturn(declarations);
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("teaneko.agent", "1", 1, Set.of(), true), PluginDeclarationScanner.declaration(AutomationPlugin.class)::descriptor));
+        var plugins = PluginRegistries.enabled(AutomationPlugin.class);
         var components = new AgentComponentRegistry(componentScanner, new PluginAccess(plugins));
         componentBeans.registerSingleton("components", components);
         var configs = mock(IConfigDataService.class);

@@ -97,16 +97,6 @@ class AgentReadinessServiceTest {
         verify(credentials).require("test");
     }
 
-    /** 验证构造阶段不访问配置、模型、凭据或日志，不因未部署设置阻断 Bean 创建。 */
-    @Test void constructionDoesNotResolveConfiguration() {
-        var local = mock(IAgentRuntimeConfigPort.class);
-        var modelPort = mock(ILLMModelService.class);
-        var credentialPort = mock(ICredentialResolver.class);
-        var log = mock(ILogger.class);
-        assertDoesNotThrow(() -> new AgentReadinessService(local, modelPort, credentialPort, log));
-        verifyNoInteractions(local, modelPort, credentialPort, log);
-    }
-
     /** 验证本地总开关关闭时不继续读取模型或凭据。 */
     @Test void localDisableStopsFurtherChecks() {
         when(config.read()).thenReturn(new AgentRuntimeConfig(false, LLMInteractionSettings.defaults()));

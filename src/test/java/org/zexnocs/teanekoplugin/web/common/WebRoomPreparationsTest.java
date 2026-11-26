@@ -9,14 +9,13 @@ import org.zexnocs.teanekoclient.web.WebRoomPreparations;
 import org.zexnocs.teanekocore.database.configdata.ConfigEditService;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.reload.ReloadService;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -45,8 +44,7 @@ import static org.mockito.Mockito.when;
  */
 class WebRoomPreparationsTest {
     private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-    private final PluginRegistry plugins = new PluginRegistry(List.of(
-            () -> new PluginDescriptor("web.common", "1", 1, Set.of())));
+    private final PluginRegistry plugins = PluginRegistries.enabled(WebCommonPlugin.class);
     private final ConfigEditService configs = mock(ConfigEditService.class);
     private final ILogger logger = mock(ILogger.class);
     private final BeanScanner scanner = spy(new BeanScanner(context, logger));

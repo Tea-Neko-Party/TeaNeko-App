@@ -1,5 +1,7 @@
 package org.zexnocs.teanekoplugin.contract.agent;
 
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.zexnocs.teanekoagent.component.AgentAssembly;
 import org.zexnocs.teanekoagent.component.AgentComponentRegistry;
@@ -14,9 +16,7 @@ import org.zexnocs.teanekocore.database.configdata.interfaces.IConfigDataService
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
 import org.zexnocs.teanekocore.framework.pair.IPair;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
-import org.zexnocs.teanekocore.plugin.HostCapability;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekoplugin.agent.automation.AutomationAssemblyMigration;
@@ -45,7 +45,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
 
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -81,12 +80,10 @@ public final class AgentComponentFixtures {
      * @return 当前测试独立目录
      */
     public static AgentComponentRegistry directory() {
-        var plugins = new PluginRegistry(List.of(
-                PluginDeclarationScanner.declaration(CognitionPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(ExpressionPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(SocialPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(AutomationPlugin.class)::descriptor),
-                List.of(new HostCapability("teaneko.agent", "1", Set.of())));
+        var plugins = PluginRegistries.enabled(CognitionPlugin.class,
+                ExpressionPlugin.class,
+                SocialPlugin.class,
+                AutomationPlugin.class);
         return directory(plugins);
     }
 
@@ -206,7 +203,7 @@ public final class AgentComponentFixtures {
      * @return 当前开关
      */
     public static boolean flag(AgentScopeConfigData config, String component, String field, boolean initial) {
-        var assembly = DIRECTORY.effective(DIRECTORY.normalizeConfiguration(JSON.writeValueAsString(config)));
+        var assembly = DIRECTORY.effectiveConfiguration(JSON.writeValueAsString(config));
         return assembly.has(component) && assembly.settings(component).path(field).asBoolean(initial);
     }
 }

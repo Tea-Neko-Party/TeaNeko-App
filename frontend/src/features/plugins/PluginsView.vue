@@ -2,7 +2,8 @@
 // 2026/11/07：按功能目录引用共享能力与页面契约。
 import {computed, ref} from 'vue'
 import {ElAlert, ElButton, ElCard, ElDialog, ElEmpty, ElInput, ElOption, ElSelect, ElSwitch, ElTag} from 'element-plus'
-import {ApiError, request} from '../../shared/api/client'
+import {request} from '../../shared/api/client'
+import {usePageAction} from '../../shared/lifecycle/page-action'
 import type {PluginItem, PluginPreview, PluginReceipt} from '../../shared/plugins/plugin-console'
 import {
   pluginCatalog,
@@ -15,19 +16,19 @@ import {
   refreshPluginCatalog
 } from '../../shared/plugins/plugin-console'
 import {usePageContext} from '../../app/pages/page-contracts'
+import {useConsolePreferences} from '../../shared/state/console-preferences'
 import {usePageDraft} from '../../shared/lifecycle/page-guards'
 import {missingPluginModules} from '../../app/pages/page-registry'
-import RefreshButton from '../../shared/components/RefreshButton.vue'
 import PluginContributionsDialog from './PluginContributionsDialog.vue'
 
 // 2026/11/07：启停先使用同一版本预览，再提交固定操作编号；未知结果只查询原回执。
 defineProps<{active: boolean}>()
 const context = usePageContext()
+const {advanced} = useConsolePreferences()
 const search = ref('')
 const category = ref('')
 const state = ref('')
-const busy = ref(false)
-const error = ref('')
+const {busy, error, run} = usePageAction(context.expired, '插件操作未完成。')
 const receipt = ref<PluginReceipt>()
 const preview = ref<PluginPreview>()
 const confirmation = ref(false)
@@ -48,17 +49,6 @@ function receive(value: unknown, operationId: string) {
   if (!['APPLYING', 'STARTING', 'STOPPING'].includes(receipt.value.status)) pending.value = undefined
 }
 usePageDraft(() => ({dirty: false, pending: !!pending.value, busy: busy.value}))
-
-async function run(action: () => Promise<void>) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try { await action() }
-  catch (failure) {
-    if (failure instanceof ApiError && failure.status === 401) context.expired()
-    error.value = failure instanceof Error ? failure.message : '插件操作未完成。'
-  } finally { busy.value = false }
-}
 
 async function prepare(item: PluginItem, retry = false) {
   await run(async () => {
@@ -92,14 +82,13 @@ async function recover() {
   })
 }
 
-async function refresh() { await refreshPluginCatalog() }
-defineExpose({refresh})
+defineExpose({refresh: refreshPluginCatalog})
 </script>
 
 <template>
   <div class="plugins-page">
     <div class="editor-heading"><ElInput v-model="search" clearable placeholder="搜索插件名称、ID 或功能" aria-label="搜索插件" />
-      <RefreshButton :loading="pluginCatalogBusy || busy" label="刷新插件目录" @click="run(refresh)" /></div>
+</div>
     <div class="command-filters"><ElSelect v-model="category" clearable placeholder="全部分类" aria-label="插件分类">
       <ElOption v-for="value in categories" :key="value" :label="value" :value="value" /></ElSelect>
       <ElSelect v-model="state" clearable placeholder="全部状态" aria-label="插件状态"><ElOption label="已启用" value="enabled" /><ElOption label="未启用" value="disabled" /></ElSelect></div>
@@ -120,9 +109,9 @@ defineExpose({refresh})
             @change="prepare(item)" />
           <ElTag v-else type="info">基础模块</ElTag>
         </div>
-        <div class="plugin-meta"><code>{{ item.id }}</code><span>v{{ item.version }}</span><ElTag>{{ item.category }}</ElTag></div>
-        <div class="plugin-state"><ElTag :type="item.desiredEnabled ? 'primary' : 'info'">启用意愿：{{ item.desiredEnabled ? '开启' : '关闭' }}</ElTag>
-          <ElTag :type="item.enabled ? 'success' : 'info'">当前状态：{{ states[item.state] || item.state }}</ElTag></div>
+        <div v-if="advanced" class="plugin-meta"><code>{{ item.id }}</code><span>v{{ item.version }}</span><ElTag>{{ item.category }}</ElTag></div>
+        <div class="plugin-state"><ElTag v-if="item.desiredEnabled !== item.enabled || item.restartRequired || ['FAILED', 'STARTING', 'STOPPING'].includes(item.state)" :type="item.desiredEnabled ? 'primary' : 'info'">期望：{{ item.desiredEnabled ? '开启' : '关闭' }}</ElTag>
+          <ElTag :type="item.enabled ? 'success' : 'info'">{{ states[item.state] || item.state }}</ElTag></div>
         <p class="preserve-lines plugin-description">{{ item.description }}</p>
         <p v-if="item.dependencies.length" class="small muted">依赖插件：{{ item.dependencies.map(pluginName).join('、') }}</p>
         <p v-if="item.requiredClients.length" class="small muted">需要客户端：{{ item.requiredClients.join('、') }}</p>
@@ -158,15 +147,22 @@ defineExpose({refresh})
 </template>
 
 <style scoped>
-.plugin-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:16px; margin-top:16px}
+.plugin-grid {display:grid; gap:8px; margin-top:16px}
 .plugin-card h2 {font-size:18px; margin:0}
-.plugin-card :deep(.el-card__body) {display:flex; flex-direction:column; height:100%; box-sizing:border-box}
+.plugin-card :deep(.el-card__body) {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 20px; padding:16px 20px}
+.plugin-card :deep(.el-card__body) > * {grid-column:1/-1}
+.plugin-card :deep(.el-card__body) > .plugin-state {grid-column:1; grid-row:2}
+.plugin-card :deep(.el-card__body) > .editor-actions {grid-column:2; grid-row:2; justify-content:flex-end}
+@media (max-width:640px) {
+  .plugin-card :deep(.el-card__body) {grid-template-columns:minmax(0,1fr); padding:14px}
+  .plugin-card :deep(.el-card__body) > .editor-actions {grid-column:1; grid-row:auto; justify-content:flex-start}
+}
 .plugin-card-heading {gap:16px; align-items:flex-start}
 .plugin-card-heading :deep(.el-switch) {flex-shrink:0; --el-switch-on-color:var(--accent)}
 .plugin-meta {display:flex; flex-wrap:wrap; align-items:center; gap:10px; color:var(--muted)}
-.plugin-state {display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; margin-bottom:16px}
-.plugin-description {margin:0 0 16px; line-height:1.75}
-.plugin-card .editor-actions {flex-wrap:wrap; margin-top:auto; padding-top:20px; gap:8px}
+.plugin-state {display:flex; flex-wrap:wrap; gap:8px; margin:0}
+.plugin-description {margin:0; line-height:1.55}
+.plugin-card .editor-actions {flex-wrap:wrap; margin:0; padding:0; gap:8px}
 .plugin-card .editor-actions :deep(.el-button + .el-button) {margin-left:0}
 .preserve-lines {white-space:pre-line}
 </style>

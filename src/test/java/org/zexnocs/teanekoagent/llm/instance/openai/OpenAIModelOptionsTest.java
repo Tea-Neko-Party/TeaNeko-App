@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptions;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ICredentialResolver;
+import org.zexnocs.teanekoagent.llm.instance.openai.completions.OpenAIChatCompletionModelOptions;
 import org.zexnocs.teanekoagent.llm.instance.openai.responses.OpenAIModelOptions;
 import org.zexnocs.teanekoagent.llm.instance.openai.responses.OpenAIResponsesModel;
 import org.zexnocs.teanekocore.api_response.interfaces.IAPIResponseService;
@@ -36,6 +37,7 @@ class OpenAIModelOptionsTest {
         var source = LLMModelOptions.builder()
                 .provider("openai")
                 .model("gpt-5.5")
+                .imageInput(true)
                 .metadata(Map.of(
                         "baseUrl", "https://example.test/v1",
                         "api", "/responses-test",
@@ -48,6 +50,12 @@ class OpenAIModelOptionsTest {
 
         var options = OpenAIModelOptions.copyOf(source);
 
+        var chatOptions = OpenAIChatCompletionModelOptions.copyOf(source);
+        var disabled = LLMModelOptions.builder().imageInput(false).build();
+        Assertions.assertTrue(options.findImageInput().orElseThrow());
+        Assertions.assertTrue(chatOptions.findImageInput().orElseThrow());
+        Assertions.assertFalse(options.mergeWith(disabled).findImageInput().orElseThrow());
+        Assertions.assertFalse(chatOptions.mergeWith(disabled).findImageInput().orElseThrow());
         Assertions.assertEquals("https://example.test/v1", options.findBaseUrl().orElseThrow());
         Assertions.assertEquals("/responses-test", options.findApiPath().orElseThrow());
         Assertions.assertEquals("org-test", options.findOrganization().orElseThrow());

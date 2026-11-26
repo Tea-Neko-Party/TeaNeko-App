@@ -275,7 +275,8 @@ public class FileConfigService implements IFileConfigService {
             Files.createDirectories(file.getParent());
 
             var previous = configCache.get(data.getClass());
-            if (previous != null && previous.data() == data && !previous.revision().equals(FileConfigDocument.snapshot(file).revision())) {
+            if (previous == null || previous.data() != data || !previous.current() || rootUnavailable
+                    || !previous.revision().equals(FileConfigDocument.snapshot(file).revision())) {
                 throw new java.util.ConcurrentModificationException("磁盘配置已变化，请重新加载后再写入缓存对象。");
             }
             // 2026/11/03：原入口同样原子替换，只有完整写完的文件才成为可见配置。

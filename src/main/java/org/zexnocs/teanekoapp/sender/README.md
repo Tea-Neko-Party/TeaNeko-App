@@ -20,9 +20,9 @@
 4. SenderService 向 ResponseService 注册 echo -> (task key, sendData)。
 5. SenderService 创建一个 TaskConfig，callable 内部推送 SentEvent，随后返回 null 进入间接完成模式。
 6. SentEvent._afterNotify() 调用 IClient.send(sendData)，真正把数据发到外部平台。
-7. 客户端收到平台响应后推送 ResponseEvent。
+7. OneBot 收到平台响应后，按客户端与 echo 认领此次已交付请求的 ResponseEvent。
 8. ResponseService 根据 echo 找回 task key，解析响应并 complete 对应 TaskFuture。
-9. future 完成后 SenderService 自动 unregister echo，避免响应注册表泄漏。
+9. 原任务物理收尾后 SenderService 自动 unregister echo。
 ```
 
 # 三. 核心 API
@@ -45,10 +45,10 @@
 |---|---|
 | task key | 优先使用 `UUID.fromString(echo)`；如果 echo 不是 UUID，则生成随机 UUID。 |
 | 发送触发 | task 的 callable 推送事件，事件后置逻辑负责实际发送。 |
-| task 名称 | 包含 `sendData.toSendString()`，方便排查发送内容。 |
+| task 名称 | 记录发送类型与 echo。 |
 | 过期时间 | 固定为 5 分钟。 |
 | 重试 | 使用调用方传入的 `maxRetryCount` 和 `retryDelay`。 |
-| 清理 | future 无论成功或失败都会 unregister echo。 |
+| 清理 | 原任务及已认领的回执监听收尾后解除 echo 登记。详见[响应流程](../response/README.md)。 |
 
 # 五. 发送构建器接口
 
@@ -71,7 +71,7 @@
 
 # 六. 注意事项
 
-4.7.0-l 的发送等待任务名称仅记录协议类型与 echo，不把完整消息正文复制到任务观测。指令台的 OneBot 发送仍经过原事件和实际响应解析，但固定唯一已确认连接，不调用遍历会话的广播发送；断线和换号后拒绝，不重试未知结果。
+指令台的 OneBot 发送固定唯一已确认连接，回执由原 OneBot 客户端接收。断线和换号后拒绝写入，不重试未知结果。
 
 | 项 | 说明 |
 |---|---|

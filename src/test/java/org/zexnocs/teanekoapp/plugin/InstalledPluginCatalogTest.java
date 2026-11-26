@@ -19,8 +19,8 @@ import org.zexnocs.teanekoagent.component.TeaNekoAgentComponent;
 import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolRegistry;
 import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentToolClass;
 import org.zexnocs.teanekoagent.integration.web.AgentPluginContributionSource;
-import org.zexnocs.teanekoagent.plugin.IAgentFeature;
 import org.zexnocs.teanekoagent.plugin.AgentPluginRuntime;
+import org.zexnocs.teanekoagent.plugin.IAgentFeature;
 import org.zexnocs.teanekoapp.web.WebSecurityFileConfig;
 import org.zexnocs.teanekoapp.web.files.FileSettingsDirectory;
 import org.zexnocs.teanekoapp.web.files.TeaNekoFileSettings;
@@ -29,6 +29,7 @@ import org.zexnocs.teanekoapp.web.plugins.IPluginConsoleContribution;
 import org.zexnocs.teanekoapp.web.plugins.PluginConsoleDirectory;
 import org.zexnocs.teanekoapp.web.settings.ChatSettingsDirectory;
 import org.zexnocs.teanekoapp.web.settings.TeaNekoChatSettings;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.command.CommandCatalog;
 import org.zexnocs.teanekocore.command.CommandScanner;
 import org.zexnocs.teanekocore.command.api.Command;
@@ -41,17 +42,15 @@ import org.zexnocs.teanekocore.file_config.FileConfigScanner;
 import org.zexnocs.teanekocore.file_config.FileTypeScanner;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
-import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.framework.composition.IEntitySystem;
-import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.IPluginModule;
+import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.HostCapability;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
-import org.zexnocs.teanekocore.plugin.TeaNekoPlugin;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
+import org.zexnocs.teanekocore.plugin.PluginAccess;
+import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekocore.plugin.TeaNekoPlugin;
 import org.zexnocs.teanekocore.plugin.management.ManagementContext;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.ClassScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
@@ -76,12 +75,12 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * 用全部实际编译的生产声明建立插件贡献目录，隔离业务调用和外部资源。
@@ -110,11 +109,8 @@ class InstalledPluginCatalogTest {
             context.getBeanFactory().registerSingleton("virtualExecutor", executor);
             context.getBeanFactory().registerSingleton("metadataYaml", new YAMLFileTypeParser());
             var classes = new ProductionClasses(new ClassScanner(context, logger));
-            var modules = new ArrayList<IPluginModule>();
-            // 2026/11/07：读取生产注解元数据，目录发现不创建插件业务入口实例。
             for (var type : classes.getClassesWithAnnotation(TeaNekoPlugin.class).keySet()) {
-                var declaration = PluginDeclarationScanner.declaration(type);
-                modules.add(declaration::descriptor);
+                definition(context, type, false);
             }
             var factories = new ArrayList<Method>();
             for (var type : classes.getClassesWithAnnotation(Configuration.class).keySet()) {
@@ -124,13 +120,19 @@ class InstalledPluginCatalogTest {
                     }
                 }
             }
-            var plugins = new PluginRegistry(modules, List.of(new HostCapability("teaneko.core", "4.9.0-l", Set.of()),
+            var plugins = new PluginRegistry(new PluginDeclarationScanner(context.getBeanFactory()),
+                    List.of(new HostCapability("teaneko.core", "4.9.0-l", Set.of()),
                     new HostCapability("teaneko.agent", "4.9.0-l", Set.of("teaneko.core"))));
+            assertEquals(Set.of("web"), plugins.requiredClients("web.common"));
+            assertFalse(plugins.isEnabled("web.common"));
+            for (var id : plugins.activationOrder()) {
+                plugins.setEnabled(id, true);
+            }
             var access = new PluginAccess(plugins);
             context.getBeanFactory().registerSingleton("metadataPlugins", plugins);
             context.getBeanFactory().registerSingleton("metadataAccess", access);
             var beans = new BeanScanner(context, logger);
-            var parsers = new FileTypeScanner(beans, logger);
+            var parsers = new FileTypeScanner(beans);
             parsers.init();
             context.getBeanFactory().registerSingleton("metadataParsers", parsers);
             var fileClasses = new FileConfigScanner(classes);
@@ -215,9 +217,8 @@ class InstalledPluginCatalogTest {
             when(statuses.reconcile(anyMap(), isNull(), eq(true))).thenReturn(CompletableFuture.completedStage(null));
             when(statuses.status(anyString())).thenReturn(new PluginRuntime.Status("DISABLED", "静态目录验证"));
             when(journal.pending()).thenReturn(List.of());
-            var management = new PluginManagementService(plugins, statuses, store, clients, journal,
+            var management = new PluginManagementService(plugins, statuses, store, clients, journal, directory,
                     context.getBeanProvider(IPluginLifecycle.class));
-            management.installContributions(directory);
             management.initialize().toCompletableFuture().get(2, TimeUnit.SECONDS);
             try (var control = ExecutionControl.create()) {
                 var catalog = management.catalog(new ManagementContext("目录验证", "global", UUID.randomUUID(), control));

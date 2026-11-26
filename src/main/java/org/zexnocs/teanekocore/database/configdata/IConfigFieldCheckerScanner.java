@@ -4,27 +4,27 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.zexnocs.teanekocore.database.configdata.api.IConfigFieldChecker;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 用于扫描全部的 {@link IConfigFieldChecker}
+ * <br>2026/11/21：仅在重扫成功后发布完整目录。
  *
  * @author zExNocs
  * @date 2026/03/18
  * @since 4.3.4
+ * @version 4.9.1-l
  */
 @RequiredArgsConstructor
 @Component
-public class IConfigFieldCheckerScanner extends AbstractScanner {
+public class IConfigFieldCheckerScanner extends SnapshotScanner<Map<Class<? extends IConfigFieldChecker>, IConfigFieldChecker>> {
 
-    /// 域缓存
-    private final Map<Class<? extends IConfigFieldChecker>, IConfigFieldChecker> checkers = new ConcurrentHashMap<>();
     private final IBeanScanner iBeanScanner;
 
     /**
@@ -32,11 +32,16 @@ public class IConfigFieldCheckerScanner extends AbstractScanner {
      *
      */
     @Override
-    protected void _scan() {
+    protected Map<Class<? extends IConfigFieldChecker>, IConfigFieldChecker> scanSnapshot() {
+        var checkers = new HashMap<Class<? extends IConfigFieldChecker>, IConfigFieldChecker>();
         var beans = iBeanScanner.getBeansOfType(IConfigFieldChecker.class);
-        for(var bean : beans.values()) {
-            checkers.put(bean.getClass(), bean);
+        for (var bean : beans.values()) {
+            var type = iBeanScanner.getBeanClass(bean, IConfigFieldChecker.class);
+            if (checkers.putIfAbsent(type, bean) != null) {
+                throw new IllegalStateException("配置字段校验器类型重复：" + type.getName());
+            }
         }
+        return Map.copyOf(checkers);
     }
 
     /**
@@ -53,7 +58,7 @@ public class IConfigFieldCheckerScanner extends AbstractScanner {
             return null;
         }
 
-        var checker = checkers.get(clazz);
+        var checker = snapshot().get(clazz);
         if(checker == null) {
             // 尝试利用无参构造器构造一个
             try {
@@ -66,12 +71,4 @@ public class IConfigFieldCheckerScanner extends AbstractScanner {
         return checker;
     }
 
-    /**
-     * 清理原始数据的方法。
-     *
-     */
-    @Override
-    protected void _clear() {
-        checkers.clear();
-    }
 }

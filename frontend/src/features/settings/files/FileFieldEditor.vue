@@ -44,7 +44,7 @@ watch(() => props.draft.action, action => {
 
 <template>
   <div class="settings-field">
-    <div><label :for="id">{{ field.label }}</label><span v-if="field.secret" class="field-source"> · {{ field.configured ? '已配置' : '未配置' }}</span><p class="config-description">{{ field.description }}</p><span v-if="advanced" class="field-source">{{ field.path }} · {{ field.source }}</span></div>
+    <div><label :for="id">{{ field.label }}</label><span v-if="field.secret" class="field-source"> · {{ field.configured ? '已配置' : '未配置' }}</span><p v-if="field.description" class="config-description">{{ field.description }}</p><span v-if="advanced" class="field-source">{{ field.path }} · {{ field.source }}</span></div>
     <div class="file-input">
       <!-- 2026/11/05：API 密钥动作使用密钥用语，密码等其他受保护字段统一称敏感值。 -->
       <ElSelect v-if="advanced || field.secret || !['KEEP', 'SET'].includes(draft.action)" :id="id + '-action'" :model-value="draft.action" :aria-label="`${field.label}修改方式`" :disabled="disabled" @update:model-value="value => emit('action', String(value))"><ElOption label="保持原值" value="KEEP" /><ElOption v-if="!field.secret" label="设置新值" value="SET" /><ElOption v-if="!field.secret" label="移除声明" value="REMOVE" /><ElOption v-if="field.secret" :label="`替换${sensitiveName}`" value="REPLACE_SECRET" /><ElOption v-if="field.secret" :label="`清除${sensitiveName}`" value="CLEAR_SECRET" /></ElSelect>

@@ -173,7 +173,7 @@ Spring 自动扫描 `StickerCollectionTools` 和 `StickerCollectionStatusTool`�
 
 默认能力 agent.expression:media-replies 提供 reply_resources 资料及注解 sticker_list 工具，并声明依赖 agent.expression:expression。显式 features 只选择媒体能力时也会安装表达合同。仍要求真实原生命令或自动回复目标、已登记 enabled/表达开关，以及明确的客户端适配；普通 SERVICE 和自主发言不扩大为目录工具调用。
 
-每轮 `reply_resources` 只提供非空可用图库类别的名称和数量，不注入全部素材。原生表情目录由 expression 的独立 `native_faces` 资料提供，不占图库事务或素材容量。模型希望用图时查询选中类别；每图描述包含最多 48 个 Java 字符的画面摘要（有省略标记）和完整用途，不返回源群、作者、源消息或路径。完整类别结果最多 7800 字符，并检查已知输入预算余量；预算不足明确返回 complete=false、空 items 和原因码。默认最多展开两个类别，同请求同类别复用同一回执。
+每轮 `reply_resources` 只提供非空可用图库类别的名称和数量，不注入全部素材。原生表情目录由 expression 的独立 `native_faces` 资料提供，不占图库事务或素材容量。扩展宿主请将旧 `StickerReplyService.face/sendFace` 成对迁移到 `NativeFaceService.face/sendFace`，使用同一服务签发的当轮许可。模型希望用图时查询选中类别；每图描述包含最多 48 个 Java 字符的画面摘要（有省略标记）和完整用途，不返回源群、作者、源消息或路径。完整类别结果最多 7800 字符，并检查已知输入预算余量；预算不足明确返回 complete=false、空 items 和原因码。默认最多展开两个类别，同请求同类别复用同一回执。
 
 目录查询必须是请求 `tools` 中的结构化 `sticker_list` 调用，参数为本轮类别的 `categoryId`，不是正文中的 DSML 或 XML。空类别表示本轮没有可用素材（也可能处于冷却），不等于查询故障。资料签名或配置失效会明确报错；白名单、插件或客户端筛选后缺少必要工具，也会在模型请求前说明，不静默隐藏工具。正文泄漏时的有限纠正见[交互规则](../../../../teanekoagent/llm/framework/interaction/README.md#内部工具标记泄漏)。
 

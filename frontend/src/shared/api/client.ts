@@ -61,7 +61,7 @@ async function exchange(path: string, init: RequestInit, empty: boolean): Promis
   return body
 }
 
-export async function refreshCsrf(): Promise<void> {
+async function refreshCsrf(): Promise<void> {
   const next = await request<Csrf>('auth/csrf')
   if (!next || typeof next.headerName !== 'string' || !next.headerName || typeof next.token !== 'string' || !next.token) {
     throw new ApiError(200, '安全校验值响应无效，请重新登录。')

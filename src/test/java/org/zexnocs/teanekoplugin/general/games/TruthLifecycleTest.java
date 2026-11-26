@@ -5,23 +5,29 @@ import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
 import org.zexnocs.teanekoapp.sender.api.sender_box.IEasyMessageSenderBuilder;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import org.zexnocs.teanekoplugin.general.games.dice.DiceService;
 import org.zexnocs.teanekoplugin.general.games.dice.data.DiceData;
 import org.zexnocs.teanekoplugin.general.games.truth.TruthService;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 验证游戏倒计时真实取消、迟到回调隔离和结算发送排空。
@@ -103,8 +109,7 @@ class TruthLifecycleTest {
         private final ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
         private final IEasyMessageSenderBuilder sender = mock(IEasyMessageSenderBuilder.class);
         private final ITeaNekoMessageData data = mock(ITeaNekoMessageData.class);
-        private final PluginRegistry registry = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("general.games", "1", 1, Set.of(), false)));
+        private final PluginRegistry registry = PluginRegistries.enabled(GeneralGamesPlugin.class);
         private final TruthService service;
 
         /** 保存回调而不启动线程；取消后的回调仍可显式触发以模拟迟到执行。 */

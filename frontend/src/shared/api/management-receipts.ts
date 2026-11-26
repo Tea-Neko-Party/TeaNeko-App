@@ -2,7 +2,7 @@
 export interface ManagementReceipt {
   operationId: string; status: string; target: string; generation: number; revision: number; note: string
 }
-export type ManagementResource = 'memory' | 'personality' | 'layers' | 'schedules'
+type ManagementResource = 'memory' | 'personality' | 'layers' | 'schedules'
 export interface PendingManagement { resource: ManagementResource; body: Record<string, unknown> }
 
 const statuses: Record<ManagementResource, readonly string[]> = {

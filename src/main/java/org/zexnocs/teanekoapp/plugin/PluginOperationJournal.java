@@ -51,7 +51,7 @@ public final class PluginOperationJournal {
      * @param mapper 原转换器
      * @param root 固定私有目录
      */
-    public PluginOperationJournal(ObjectMapper mapper, Path root) {
+    PluginOperationJournal(ObjectMapper mapper, Path root) {
         this.mapper = mapper;
         this.root = root.toAbsolutePath().normalize();
     }

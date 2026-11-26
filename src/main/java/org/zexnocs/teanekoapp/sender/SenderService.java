@@ -8,6 +8,7 @@ import org.zexnocs.teanekoapp.sender.api.ISendData;
 import org.zexnocs.teanekoapp.sender.interfaces.ISenderService;
 import org.zexnocs.teanekocore.actuator.task.TaskConfig;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
+import org.zexnocs.teanekocore.actuator.task.exception.TaskNoRetryRuntimeException;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskResult;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.event.interfaces.IEvent;
@@ -20,11 +21,13 @@ import java.util.UUID;
 /**
  * 用于统一推送发送给客户端事件的服务。
  * <br>2026/11/03：任务观测使用类型与 echo，不将发送正文写入任务名称。
+ * <br>2026/11/21：任务准入同步失败时释放本次回执登记。
+ * <br>2026/11/21：将每次实际交付的回执绑定到原发送尝试。
  *
  * @author zExNocs
  * @date 2026/11/02
  * @since 4.0.8
- * @version 4.7.0-l
+ * @version 4.9.1-l
  */
 @Service
 public class SenderService implements ISenderService {
@@ -81,17 +84,22 @@ public class SenderService implements ISenderService {
         if(event instanceof SentEvent<?> sentEvent) {
             sentEvent.setTaskKey(key);
         }
-        // 注册到 ResponseService 中
-        iResponseService.register(echo, key, sendData);
-
-        // 注册 task
-        var config = TaskConfig.<List<R>>builder()
+        var registration = iResponseService.register(echo, key, sendData, event instanceof SentEvent<?>);
+        TaskFuture<ITaskResult<List<R>>> future;
+        try {
+            var config = TaskConfig.<List<R>>builder()
                 // 2026/11/03：正文只进入原发送链，不作为任务观测或日志的元数据。
                 .name("发送响应等待：%s %s".formatted(sendData.getClass().getSimpleName(), echo))
                 .callable(() -> {
-                    // 推送事件
+                    if (event instanceof SentEvent<?> outbound) {
+                        var attempt = iTaskService.currentExternalAttempt(key);
+                        outbound.dispatch = data -> registration.dispatch(data, attempt);
+                    }
                     iEventService.pushEventWithFuture(event).asStage().whenComplete((sent, failure) -> {
-                        if (failure != null || sent == null || !sent.isSuccess() || event.isCancelled()) {
+                        if (event instanceof SentEvent<?> outbound && outbound.wasCancelledBeforeSend()
+                                && failure == null && sent != null && sent.isSuccess()) {
+                            iTaskService.completeExceptionally(key, new TaskNoRetryRuntimeException("发送已在交付客户端前取消。"));
+                        } else if (failure != null || sent == null || !sent.isSuccess() || event.isCancelled()) {
                             iTaskService.forceCompleteExceptionally(key, new IllegalStateException("发送事件未完成或已取消，未确认客户端操作结果，不自动补发。"));
                         }
                     });
@@ -102,11 +110,14 @@ public class SenderService implements ISenderService {
                 .maxRetries(maxRetryCount)
                 .retryInterval(retryDelay)
                 .build();
-        @SuppressWarnings("unchecked")
-        var future = iTaskService.subscribeWithFuture(key, config, (Class<List<R>>) (Class<?>) List.class);
-        return future.whenComplete((taskResult, throwable) -> {
-            // 无论成功还是失败，都要取消 ResponseService 中的注册信息，避免内存泄漏
-            iResponseService.unregister(echo);
-        });
+            @SuppressWarnings("unchecked")
+            var listType = (Class<List<R>>) (Class<?>) List.class;
+            future = iTaskService.subscribeWithFuture(key, config, listType);
+        } catch (RuntimeException | Error failure) {
+            registration.close();
+            throw failure;
+        }
+        future.physicalCompletion().whenComplete((ignored, failure) -> registration.close());
+        return future;
     }
 }

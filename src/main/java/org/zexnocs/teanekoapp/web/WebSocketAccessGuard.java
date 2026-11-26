@@ -52,12 +52,11 @@ public final class WebSocketAccessGuard implements IClientConnectionGuard {
             String client = path.substring(path.lastIndexOf('/') + 1);
             var settings = credentials.settings();
             // 2026/11/05：内网 WS 与公开 WSS 共用机器认证，不按是否经过 TLS 代理决定令牌校验。
-            if (!credentials.machine(client, request.getHeaders().getFirst("Authorization"))) {
+            String secret = settings.machineTokens().get(client);
+            if (secret == null || !WebCredentials.machine(secret, request.getHeaders().getFirst("Authorization"))) {
                 return false;
             }
-            String secret = settings.machineTokens().get(client);
-            attributes.put(PROOF, new Proof(client, settings.enabled() && secret != null
-                    ? StableDigest.sha256(secret) : ""));
+            attributes.put(PROOF, new Proof(client, StableDigest.sha256(secret)));
             return true;
         } catch (RuntimeException failure) {
             return false;
@@ -81,9 +80,6 @@ public final class WebSocketAccessGuard implements IClientConnectionGuard {
     @Override
     public boolean allows(WebSocketSession session) {
         var settings = credentials.settings();
-        if (!settings.enabled()) {
-            return true;
-        }
         if (!(session.getAttributes().get(PROOF) instanceof Proof(String client, String hash))) {
             return false;
         }
@@ -97,7 +93,7 @@ public final class WebSocketAccessGuard implements IClientConnectionGuard {
      * <br>2026/11/04：校正 @since 为首次引入版本。
      *
      * @param client 已验证客户端
-     * @param hash 本次握手的校验值，旧无认证接入为空
+     * @param hash 本次握手时已声明机器令牌的校验值
      * @author zExNocs
      * @date 2026/11/03
      * @since 4.7.0-l

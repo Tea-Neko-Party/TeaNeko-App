@@ -1,6 +1,7 @@
 package org.zexnocs.teanekocore.event;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestComponent;
 import org.zexnocs.teanekoapp.message.TeaNekoMessageReceiveEvent;
 import org.zexnocs.teanekoclient.web.WebMessageData;
 import org.zexnocs.teanekoclient.web.WebMessageReceiveEvent;
@@ -14,6 +15,8 @@ import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -32,13 +35,55 @@ import static org.mockito.Mockito.when;
 /**
  * 验证未进入类扫描目录的网页事件仍取得通用消息处理器，并保留实际异步终态。
  * <br>2026/11/07：无监听事件同样缓存命名空间，运行查询与重扫失败不重新发现声明。
+ * <br>2026/11/21：用真实父子消息类型验证监听范围和优先级顺序。
  *
  * @author zExNocs
  * @date 2026/11/04
  * @since 4.7.5-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 class EventRuntimeInheritanceTest {
+    @Test
+    void parentAndChildHandlersRunInPriorityOrderOnlyForMatchingEvents() throws Exception {
+        var receiver = new OrderedReceiver();
+        var beans = mock(IBeanScanner.class);
+        when(beans.getBeansWithAnnotation(EventListener.class)).thenReturn(Map.of("ordered",
+                new IndependentPair<>(OrderedReceiver.class.getAnnotation(EventListener.class), receiver)));
+        var types = mock(IClassScanner.class);
+        when(types.getClassesWithInterface(IEvent.class))
+                .thenReturn(Set.of(TeaNekoMessageReceiveEvent.class, WebMessageReceiveEvent.class));
+        var scanner = new EventHandlerScanner(beans, mock(ILogger.class), types);
+        scanner.init();
+        var parent = new TeaNekoMessageReceiveEvent<>(mock(WebMessageData.class));
+        for (var handler : scanner.getEventHandlerList(parent.getClass())) {
+            handler.invoke(parent);
+        }
+        assertEquals(List.of("通用"), receiver.calls);
+        receiver.calls.clear();
+        var child = new WebMessageReceiveEvent(mock(WebMessageData.class));
+        for (var handler : scanner.getEventHandlerList(child.getClass())) {
+            handler.invoke(child);
+        }
+        assertEquals(List.of("通用", "网页"), receiver.calls);
+    }
+
+    /** 记录通用和网页专用监听器的调用顺序。 */
+    @TestComponent
+    @EventListener
+    public static class OrderedReceiver {
+        final List<String> calls = new ArrayList<>();
+
+        @EventHandler(priority = 1)
+        public void receive(TeaNekoMessageReceiveEvent<?> event) {
+            calls.add("通用");
+        }
+
+        @EventHandler
+        public void receiveWeb(WebMessageReceiveEvent event) {
+            calls.add("网页");
+        }
+    }
+
     /**
      * 2026/11/04：同时覆盖运行时继承、扫描缓存去重和业务阶段失败传播。
      * @throws Exception 当真实处理器调用失败时
@@ -124,6 +169,7 @@ class EventRuntimeInheritanceTest {
      * @since 4.7.5-l
      * @version 4.7.5-l
      */
+    @TestComponent
     @EventListener
     public static class Receiver {
         final CompletableFuture<Void> work = new CompletableFuture<>();

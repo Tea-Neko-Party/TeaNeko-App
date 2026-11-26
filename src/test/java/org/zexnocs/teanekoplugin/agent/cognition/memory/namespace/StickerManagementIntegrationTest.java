@@ -4,23 +4,9 @@ package org.zexnocs.teanekoplugin.agent.cognition.memory.namespace;
 
 // 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
 
-import org.zexnocs.teanekoplugin.agent.expression.sticker.IStickerLifecycle;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerCollectingEvent;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerCommittedEvent;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerEvents;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagement;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagementResources;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagementService;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerSettings;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.Stickers;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.*;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.file_config.AgentStickerFileConfig;
 import org.zexnocs.teanekoagent.runtime.AgentScope;
 import org.zexnocs.teanekoapp.client.TeaNekoClientScanner;
 import org.zexnocs.teanekoapp.fake_client.FakeClient;
@@ -37,14 +23,25 @@ import org.zexnocs.teanekocore.framework.function.IMethodCallable;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
-import org.zexnocs.teanekoplugin.contract.sticker.StickerObserver;
-import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.plugin.management.IManagementAuthority;
+import org.zexnocs.teanekocore.plugin.management.IManagementResource;
 import org.zexnocs.teanekocore.plugin.management.ManagementContext;
 import org.zexnocs.teanekocore.plugin.management.ManagementGateway;
-import org.zexnocs.teanekocore.plugin.management.IManagementResource;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.IStickerLifecycle;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerCollectingEvent;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerCommittedEvent;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerEvents;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagement;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagementResources;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerManagementService;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerSettings;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.Stickers;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.file_config.AgentStickerFileConfig;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+import org.zexnocs.teanekoplugin.contract.sticker.StickerObserver;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -59,10 +56,23 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
-import static org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.StickerCollectionIntegrationTest.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.StickerCollectionIntegrationTest.Harness;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.StickerCollectionIntegrationTest.png;
+import static org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.StickerCollectionIntegrationTest.source;
+
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 复用真实 DTO 与文件夹具，仅检查全局管理、删除保护及刷新与人工写入的仲裁。
@@ -170,10 +180,8 @@ class StickerManagementIntegrationTest {
             h=new Harness(path,hook);var logger=mock(ILogger.class);var beans=h.context.getBeanFactory();
             var files=mock(IFileConfigService.class);when(files.requireCurrent(AgentStickerFileConfig.class)).thenReturn(h.file);
             // 2026/11/07：管理网关继续验证业务资源的实际插件归属。
-            var plugins = new PluginRegistry(List.of(
-                    () -> new PluginDescriptor("teaneko.agent", "1", 1, Set.of(), true),
-                    () -> new PluginDescriptor("agent.expression", "4.9.0-l", 1, Set.of()),
-                    () -> new PluginDescriptor("test.stickers", "1", 1, Set.of())));
+            var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("test.stickers", "1", 1, Set.of())),
+                    ExpressionPlugin.class);
             var client=new FakeClient(logger).handleGroupMessage("管理分析群","用户","昵称",CommandPermission.MEMBER,"你好").getData().getClient();refreshScope=new AgentScope(client.getClientId(),"管理分析群");
             beans.registerSingleton("client",client);beans.registerSingleton("observer",observer);beans.registerSingleton("plugins",plugins);
             beans.registerSingleton("files",files);beans.registerSingleton("library",h.library);beans.registerSingleton("registry",h.registry);

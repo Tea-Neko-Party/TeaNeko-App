@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.framework.extension.AnnotatedBeanRegistry;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.HashSet;
 import java.util.List;
@@ -20,6 +21,7 @@ import java.util.Map;
  * <br>2026/11/07：接入插件归属与独立贡献，保留原权限及执行契约。
  * <br>2026/11/07：原生组件不声明插件归属，运行桥接仍复用独立宿主能力身份。
  * <br>2026/11/10：公开可选择模型的字段契约及安全配置投影。
+ * <br>2026/11/21：恢复配置、校验参数和筛选有效装配共用本轮目录。
  *
  * @author zExNocs
  * @date 2026/11/04
@@ -77,7 +79,7 @@ public final class AgentComponentRegistry implements org.zexnocs.teanekocore.rel
      */
     public String normalize(String serialized) {
         var normalized = document(serialized);
-        validate(normalized.toString(), snapshot());
+        validate(normalized, snapshot());
         return normalized.toString();
     }
 
@@ -90,7 +92,7 @@ public final class AgentComponentRegistry implements org.zexnocs.teanekocore.rel
     public String normalizeConfiguration(String configJson) {
         var current = snapshot();
         var normalized = configurationDocument(configJson, current);
-        validate(normalized.toString(), current);
+        validate(normalized, current);
         return normalized.toString();
     }
 
@@ -101,7 +103,21 @@ public final class AgentComponentRegistry implements org.zexnocs.teanekocore.rel
      */
     public AgentAssembly effective(String serialized) {
         var current = snapshot();
-        var valid = validate(serialized, current);
+        return effective(validate(document(serialized), current), current);
+    }
+
+    /**
+     * 从完整配置行恢复装配，在同一份目录上校验参数并实时筛选可用组件。
+     * @param configJson 原始聊天配置行
+     * @return 当前可执行的脱敏装配
+     */
+    public AgentAssembly effectiveConfiguration(String configJson) {
+        var current = snapshot();
+        var assembly = validate(configurationDocument(configJson, current), current);
+        return effective(assembly, current);
+    }
+
+    private AgentAssembly effective(AgentAssembly valid, Snapshot current) {
         var active = new java.util.LinkedHashMap<>(valid.parameters());
         active.keySet().removeIf(id -> !ownerEnabled(current.metadata().get(id).owner()));
         boolean changed;
@@ -182,24 +198,25 @@ public final class AgentComponentRegistry implements org.zexnocs.teanekocore.rel
      * @throws IllegalArgumentException 当组件、参数或依赖不可用时
      */
     public AgentAssembly validate(String serialized) {
-        return validate(serialized, snapshot());
+        var current = snapshot();
+        return validate(document(serialized), current);
     }
 
     /**
-     * @param serialized 原装配
+     * @param document 已完成迁移的装配树
      * @param current 一次调用固定的目录快照
      * @return 原参数在同一组声明下的校验结果
      */
-    private AgentAssembly validate(String serialized, Snapshot current) {
-        var document = document(serialized);
+    private AgentAssembly validate(ObjectNode document, Snapshot current) {
         var installed = document.path("components");
+        var installedIds = java.util.Set.copyOf(installed.propertyNames());
         var entries = current.entries();
         for (var configured : installed.properties()) {
             var entry = entries.get(configured.getKey());
             if (entry == null) {
                 throw new IllegalArgumentException("未注册的 Agent 组件：" + configured.getKey());
             }
-            checkDependencies(configured.getKey(), java.util.Set.copyOf(installed.propertyNames()), current, new HashSet<>());
+            checkDependencies(configured.getKey(), installedIds, current, new HashSet<>());
             entry.bean().validate(configured.getValue());
         }
         var publicAssembly = AgentAssembly.parse(document.toString());
@@ -427,7 +444,7 @@ public final class AgentComponentRegistry implements org.zexnocs.teanekocore.rel
             }
             parent.set(field, original);
         });
-        validate(document.toString(), current);
+        validate(document, current);
         return document.toString();
     }
 

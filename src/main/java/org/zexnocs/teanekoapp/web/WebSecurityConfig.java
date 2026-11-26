@@ -137,7 +137,8 @@ public class WebSecurityConfig {
                             try {
                                 String path = Objects.requireNonNull(context).getRequest().getServletPath();
                                 // 2026/11/05：机器入口按独立令牌鉴权，WS 网络边界由部署监听与防火墙控制。
-                                return new AuthorizationDecision(credentials.machine(path.substring("/ws/".length()),
+                                var secret = credentials.settings().machineTokens().get(path.substring("/ws/".length()));
+                                return new AuthorizationDecision(WebCredentials.machine(secret,
                                         context.getRequest().getHeader("Authorization")));
                             } catch (RuntimeException failure) {
                                 return new AuthorizationDecision(false);

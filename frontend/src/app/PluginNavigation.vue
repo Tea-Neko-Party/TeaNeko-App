@@ -6,7 +6,7 @@ import {pluginName} from '../shared/plugins/plugin-console'
 import ConsoleIcon from '../shared/components/ConsoleIcon.vue'
 
 // 2026/11/10：右侧二级栏只投影已发布的插件页面，不在宿主枚举具体插件。
-defineProps<{page: string; disabled?: boolean}>()
+defineProps<{page: string; disabled?: boolean; mobile?: boolean}>()
 const emit = defineEmits<{select: [page: string]; close: []}>()
 const search = ref('')
 const groups = computed(() => {
@@ -18,7 +18,7 @@ const groups = computed(() => {
 
 <template>
   <div class="plugin-navigation">
-    <header><h2>插件配置</h2><button class="icon-button" aria-label="收起插件配置菜单" @click="emit('close')"><ConsoleIcon name="close" /></button></header>
+    <header><button v-if="mobile" class="return-navigation" @click="emit('close')"><ConsoleIcon name="back" />返回主导航</button><h2>插件配置</h2><button v-if="!mobile" class="icon-button" aria-label="收起插件配置菜单" @click="emit('close')"><ConsoleIcon name="close" /></button></header>
     <ElInput v-model="search" clearable placeholder="名称或 ID" aria-label="筛选插件配置菜单" />
     <nav aria-label="插件配置二级导航">
       <section v-for="group in groups" :key="group.id">
@@ -34,6 +34,7 @@ const groups = computed(() => {
 <style scoped>
 .plugin-navigation {display:flex; flex-direction:column; gap:18px; height:100%; padding:24px 16px; overflow-y:auto}
 header {display:flex; justify-content:space-between; align-items:center; gap:8px}
+.return-navigation {display:inline-flex; align-items:center; gap:6px; color:var(--accent); background:transparent; border:0; padding:6px 0}
 h2 {font-size:16px; margin:0}
 nav section + section {border-top:1px solid var(--line); padding-top:16px; margin-top:16px}
 h3 {font-size:12px; color:var(--muted); margin:0 8px 8px; overflow-wrap:anywhere}

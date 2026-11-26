@@ -9,10 +9,12 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * 发送给客户端的数据接口。
  * <p>可自定义实现类来满足不同客户端需求。
+ * <br>2026/11/21：允许协议为下一次发送生成独立的回执标识。
  *
  * @author zExNocs
  * @date 2026/02/22
  * @since 4.0.8
+ * @version 4.9.1-l
  */
 public interface ISendData<R> {
     /**
@@ -31,6 +33,13 @@ public interface ISendData<R> {
      */
     @NonNull
     String getEcho();
+
+    /**
+     * @return 用于下一次重试的报文。默认沿用原报文，可区分发送尝试的协议应生成新的 echo。
+     */
+    default @NonNull ISendData<R> forRetry() {
+        return this;
+    }
 
     /**
      * 获取发送数据的响应类型，用于后续处理响应数据。

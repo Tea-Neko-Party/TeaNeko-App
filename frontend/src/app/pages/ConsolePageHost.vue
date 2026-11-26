@@ -27,6 +27,15 @@ const mountedPages = computed(() => consolePages.value.filter(page => loaded.has
 const selected = computed(() => handles.get(current.value))
 let disposed = false
 let availabilityEpoch = 0
+let position: number = history.state?.teanekoPosition ?? 0
+
+function writeAddress(key: string, push: boolean) {
+  const url = new URL(window.location.href)
+  if (key === 'overview') url.searchParams.delete('view')
+  else url.searchParams.set('view', key)
+  if (push && url.href !== window.location.href) history.pushState({...history.state, teanekoPosition: ++position}, '', url)
+  else history.replaceState({...history.state, teanekoPosition: position}, '', url)
+}
 
 // 2026/11/07：权限变化销毁已挂载编辑器及弹窗，迟到模块加载不能恢复关闭的插件。
 watch(() => `${pluginAvailability.value}|${consolePages.value.map(page => page.key).join('|')}`, () => {
@@ -39,7 +48,7 @@ watch(() => `${pluginAvailability.value}|${consolePages.value.map(page => page.k
   }
   if (!consolePages.value.some(page => page.key === current.value)) {
     current.value = 'plugins'
-    void nextTick().then(() => { if (!disposed && !changing.value) void navigate('plugins') })
+    void nextTick().then(() => { if (!disposed && !changing.value) void navigate('plugins', undefined, false) })
   }
 }, {flush: 'sync'})
 
@@ -54,7 +63,7 @@ const context: PageContext = {
 provide(pageContextKey, context)
 
 /** 2026/11/06：先加载并处理受控意图，再切换可见页；失败保留原页且不自动重放业务请求。 */
-async function navigate(key: ConsolePageKey, intent?: PageIntent): Promise<boolean> {
+async function navigate(key: ConsolePageKey, intent?: PageIntent, push = true): Promise<boolean> {
   if (changing.value || disposed) return false
   const definition = consolePage(key)
   if (definition.visible && !definition.visible(context)) {
@@ -87,6 +96,7 @@ async function navigate(key: ConsolePageKey, intent?: PageIntent): Promise<boole
     if (intent && !await handle.open(intent)) return false
     if (!valid()) return false
     current.value = key
+    writeAddress(key, push && previous !== key)
     if (previous !== key && consolePage(previous).retention === 'active') {
       loaded.delete(previous)
       handles.delete(previous)
@@ -99,7 +109,7 @@ async function navigate(key: ConsolePageKey, intent?: PageIntent): Promise<boole
     changing.value = false
     // 2026/11/07：加载期间撤销插件资格后，确保回退页也实际挂载，避免只更换标题。
     if (!disposed && epoch !== availabilityEpoch && current.value === 'plugins' && !loaded.has('plugins')) {
-      void nextTick().then(() => { if (!disposed && !changing.value) void navigate('plugins') })
+      void nextTick().then(() => { if (!disposed && !changing.value) void navigate('plugins', undefined, false) })
     }
   }
 }
@@ -133,8 +143,24 @@ async function signOut() {
     changing.value = false
   }
 }
-onMounted(() => void navigate(props.initialPage))
-onBeforeUnmount(() => { disposed = true; handles.clear(); loaded.clear() })
+async function openAddress(event?: PopStateEvent) {
+  const previous = position
+  position = history.state?.teanekoPosition ?? 0
+  const key = new URL(window.location.href).searchParams.get('view') ?? (event ? 'overview' : props.initialPage)
+  const page = consolePages.value.find(item => item.key === key && (!item.visible || item.visible(context)))
+  const target = page?.key ?? (key.startsWith('plugin:') ? 'plugins' : 'overview')
+  if (await navigate(target, undefined, false)) {
+    if (!page) error.value = '原页面当前不可用，已返回可用页面。'
+  } else if (!disposed) {
+    if (event && position !== previous) {
+      const distance = previous - position
+      position = previous
+      history.go(distance)
+    } else writeAddress(current.value, false)
+  }
+}
+onMounted(() => { window.addEventListener('popstate', openAddress); void openAddress() })
+onBeforeUnmount(() => { disposed = true; window.removeEventListener('popstate', openAddress); handles.clear(); loaded.clear() })
 defineExpose({navigate, current, title, changing})
 </script>
 

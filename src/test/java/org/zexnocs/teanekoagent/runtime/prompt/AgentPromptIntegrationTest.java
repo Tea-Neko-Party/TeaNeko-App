@@ -314,7 +314,9 @@ class AgentPromptIntegrationTest {
         var first = request(); var result = mailbox.run(handle, first).toCompletableFuture(); runtime.runAll();
         assertTrue(text(prompts.getFirst().getMessages()).contains("临时资料甲"));
         assertFalse(text(toolRequest.get().messages()).contains("临时资料甲")); assertSame(first.userText(), toolRequest.get().userText());
-        replies.getFirst().complete(response(false)); runtime.runAll(); assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
+        replies.getFirst().complete(response(false));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
         assertNotNull(result.join().promptTranscript()); assertTrue(text(result.join().interaction().orElseThrow().transcript()).contains("临时资料甲"));
         assertFalse(text(result.join().committableTranscript().orElseThrow()).contains("临时资料甲")); assertEquals(2, window().messages().size());
         source.resolver = () -> CompletableFuture.completedStage(List.of(new AgentPromptFragment("memory", "临时资料乙")));
@@ -342,7 +344,9 @@ class AgentPromptIntegrationTest {
         var result = mailbox.run(handle, request()).toCompletableFuture(); runtime.runAll(); assertTrue(prompts.isEmpty());
         var data = new ArrayList<>(List.of(new AgentPromptFragment("memory", "完成时资料"))); pending.complete(data); data.clear();
         assertTrue(prompts.isEmpty()); runtime.runAll(); assertTrue(text(prompts.getFirst().getMessages()).contains("完成时资料"));
-        replies.getFirst().complete(response(false)); runtime.runAll(); assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
+        replies.getFirst().complete(response(false));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
     }
 
     /** 验证取消只停止借用观察，迟到资料不发起模型或写历史，不取消来源自己的事务阶段。 */
@@ -405,7 +409,9 @@ class AgentPromptIntegrationTest {
     @Test void supplementaryDataResultsCannotReplayWithoutSourceAuthorizationProtocol() {
         var request = request(); var original = mailbox.run(handle, request).toCompletableFuture(); runtime.runAll();
         var inflight = mailbox.retry(handle, request).toCompletableFuture(); runtime.runAll();
-        replies.getFirst().complete(response(false)); runtime.runAll(); assertEquals(AgentRunResult.Status.SUCCESS, original.join().status());
+        replies.getFirst().complete(response(false));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.SUCCESS, original.join().status());
         assertEquals(AgentRunResult.Status.REPLAY_UNAVAILABLE, inflight.join().status()); assertTrue(inflight.join().answer().isEmpty());
         assertTrue(inflight.join().failureDescription().contains("原资料源不允许重放"));
         var replay = mailbox.retry(handle, request).toCompletableFuture(); var duplicate = mailbox.run(handle, request).toCompletableFuture(); runtime.runAll();
@@ -432,13 +438,19 @@ class AgentPromptIntegrationTest {
 
     /** 验证原输入恰好填满预算时整项省略资料，实际选项覆盖调用者提示且普通缓存可重放。 */
     @Test void exactInputBudgetOmitsAllDataAndPreservesNormalReplay() {
-        var request = request(); var stamp = new AgentConversationStamp(new AgentConversationKey(handle.id(), scope), UUID.randomUUID());
-        var prepared = new AgentConversationEngine(mapper).prepare(request, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults());
-        var bytes = codec.signature(prepared.request().messages()).bytes(); options.set(new AgentConversationOptions(40, bytes, 32, 1048576));
+        var request = request();
+        var stamp = new AgentConversationStamp(new AgentConversationKey(handle.id(), scope), UUID.randomUUID());
+        var prepared = new AgentConversationEngine(mapper).prepare(request, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0);
+        var bytes = codec.signature(prepared.request().messages()).bytes();
+        options.set(new AgentConversationOptions(40, bytes, 32, 1048576));
         var hinted = new AgentRunRequest(request.requestId(), request.actor(), request.activity(), request.messages(), null, null, request.userText(), 1);
-        var result = mailbox.run(handle, hinted).toCompletableFuture(); runtime.runAll();
-        assertEquals(bytes, codec.signature(prompts.getFirst().getMessages()).bytes()); assertEquals(0, source.verifications.get());
-        replies.getFirst().complete(response(false)); runtime.runAll(); assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
+        var result = mailbox.run(handle, hinted).toCompletableFuture();
+        runtime.runAll();
+        assertEquals(bytes, codec.signature(prompts.getFirst().getMessages()).bytes());
+        assertEquals(0, source.verifications.get());
+        replies.getFirst().complete(response(false));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.SUCCESS, result.join().status());
         assertEquals(1, Objects.requireNonNull(result.join().promptTranscript()).input().omittedFragments());
         var replay = mailbox.retry(handle, hinted).toCompletableFuture(); runtime.runAll(); assertSame(result.join(), replay.join()); assertEquals(1, prompts.size());
     }
@@ -452,20 +464,42 @@ class AgentPromptIntegrationTest {
 
     /** 验证资料重放等待有独立期限和取消，迟到允许不公开回答，不停止原请求或取消来源阶段。 */
     @Test void promptReplayObservationHasIndependentCancellationAndDeadline() {
-        var request = request(); var original = mailbox.run(handle, request).toCompletableFuture(); runtime.runAll();
-        replies.getFirst().complete(response(false)); runtime.runAll(); assertEquals(AgentRunResult.Status.SUCCESS, original.join().status());
-        var cancelledCheck = new CompletableFuture<Boolean>(); source.replayVerifier = () -> cancelledCheck;
+        var request = request();
+        var original = mailbox.run(handle, request).toCompletableFuture();
+        runtime.runAll();
+        replies.getFirst().complete(response(false));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.SUCCESS, original.join().status());
+        var cancelledCheck = new CompletableFuture<Boolean>();
+        source.replayVerifier = () -> cancelledCheck;
         try (var parent = runtime.parent(LLMCallLimits.defaults())) {
-            var cancelled = mailbox.retry(handle, request, parent).toCompletableFuture(); runtime.runAll(); assertFalse(cancelled.isDone());
-            parent.cancel(); runtime.runAll(); assertEquals(AgentRunResult.Status.CANCELLED, cancelled.join().status());
-            assertFalse(cancelledCheck.isCancelled()); cancelledCheck.complete(true); runtime.runAll(); assertTrue(cancelled.join().answer().isEmpty());
+            var cancelled = mailbox.retry(handle, request, parent).toCompletableFuture();
+            runtime.runAll();
+            assertFalse(cancelled.isDone());
+            parent.cancel();
+            runtime.runAll();
+            assertEquals(AgentRunResult.Status.CANCELLED, cancelled.join().status());
+            assertFalse(cancelledCheck.isCancelled());
+            cancelledCheck.complete(true);
+            runtime.runAll();
+            assertTrue(cancelled.join().answer().isEmpty());
         }
-        var timedCheck = new CompletableFuture<Boolean>(); source.replayVerifier = () -> timedCheck;
-        var timed = mailbox.retry(handle, request).toCompletableFuture(); runtime.runAll(); runtime.advance(Duration.ofSeconds(31)); runtime.runAll();
-        assertEquals(AgentRunResult.Status.TIMED_OUT, timed.join().status()); timedCheck.complete(true); runtime.runAll(); assertTrue(timed.join().answer().isEmpty());
+        var timedCheck = new CompletableFuture<Boolean>();
+        source.replayVerifier = () -> timedCheck;
+        var timed = mailbox.retry(handle, request).toCompletableFuture();
+        runtime.runAll();
+        runtime.advance(Duration.ofSeconds(31));
+        runtime.runAll();
+        assertEquals(AgentRunResult.Status.TIMED_OUT, timed.join().status());
+        timedCheck.complete(true);
+        runtime.runAll();
+        assertTrue(timed.join().answer().isEmpty());
         source.replayVerifier = () -> CompletableFuture.completedStage(true);
-        var allowed = mailbox.retry(handle, request).toCompletableFuture(); runtime.runAll(); assertSame(original.join(), allowed.join());
-        assertEquals(1, prompts.size()); assertEquals(1, source.resolutions.get());
+        var allowed = mailbox.retry(handle, request).toCompletableFuture();
+        runtime.runAll();
+        assertSame(original.join(), allowed.join());
+        assertEquals(1, prompts.size());
+        assertEquals(1, source.resolutions.get());
     }
 
     /**

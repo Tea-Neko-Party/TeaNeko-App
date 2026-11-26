@@ -97,7 +97,8 @@ defineExpose({refresh})
     <ElAlert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="snapshot && error" class="small muted">以下保留上次成功采样，请以采样时间为准。</p>
     <template v-if="snapshot">
-      <div class="machine-grid">
+      <p class="small muted">CPU {{ cpu(snapshot.systemCpuPercent) }} · JVM 堆 {{ bytes(snapshot.heapUsedBytes) }} · 已运行 {{ uptime(snapshot.uptimeMillis) }}</p>
+      <DetailPanel title="查看资源采样"><div class="machine-grid">
         <ElCard shadow="never" class="machine-card"><h3>系统 CPU</h3><strong>{{ cpu(snapshot.systemCpuPercent) }}</strong>
           <ElProgress v-if="snapshot.systemCpuPercent !== null" :percentage="snapshot.systemCpuPercent" :show-text="false" aria-label="系统 CPU 使用率" />
           <p class="small muted">{{ snapshot.processors }} 个可用处理器</p>
@@ -120,7 +121,7 @@ defineExpose({refresh})
           <p class="small muted">总量 {{ bytes(snapshot.diskTotalBytes) }} · 可用 {{ bytes(snapshot.diskUsableBytes) }}</p>
         </ElCard>
       </div>
-      <p class="small muted">已运行 {{ uptime(snapshot.uptimeMillis) }} · 当前页面可见时每 5 秒更新</p>
+      <p class="small muted">当前页面可见时每 5 秒更新。</p>
       <DetailPanel title="指标说明"><dl class="machine-details">
         <dt>JVM 堆已用 / 已提交 / 上限</dt><dd>{{ bytes(snapshot.heapUsedBytes) }} / {{ bytes(snapshot.heapCommittedBytes) }} / {{ bytes(snapshot.heapMaxBytes) }}</dd>
         <dt>JVM 非堆已用 / 已提交</dt><dd>{{ bytes(snapshot.nonHeapUsedBytes) }} / {{ bytes(snapshot.nonHeapCommittedBytes) }}</dd>
@@ -128,6 +129,7 @@ defineExpose({refresh})
         <dt>程序所在磁盘</dt><dd>工作目录所在卷的已用 / 总量；可用量按当前进程权限计算，可能少于磁盘空闲量，不代表程序文件自身大小。</dd>
         <dt>CPU 采样间隔</dt><dd>{{ snapshot.cpuWarmingUp ? '首次建立基准，下次更新显示负载' : `${(snapshot.cpuIntervalMillis / 1000).toFixed(1)} 秒` }}</dd>
       </dl><p class="small muted">系统 CPU 使用 JDK 最近统计窗口，程序 CPU 使用两次采样间平均值。已提交量和堆上限不代表进程实际物理占用；不支持的指标保留为空。</p></DetailPanel>
+      </DetailPanel>
     </template>
   </section>
 </template>

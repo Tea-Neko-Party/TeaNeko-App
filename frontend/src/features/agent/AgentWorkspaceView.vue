@@ -63,8 +63,6 @@ const schedules = ref<Schedules>()
 const scheduleStates: Record<string, string> = { ACTIVE: '等待执行', RUNNING: '已认领，动作执行中', COMPLETED: '已完成', CANCELLED: '未来计划已取消', EXPIRED: '已过期', PAUSED: '已暂停，需检查权限或执行器', INDETERMINATE: '结果不明，禁止自动重试' }
 
 const props = defineProps<{ target?: AgentTarget; library?: {kind: 'memory' | 'personality'; key: string; name: string}; active: boolean; embedded?: boolean; cognitionOnly?: boolean }>()
-// 2026/11/07：工作区响应绑定原目标和插件代次，防止停启后恢复旧记忆与操作回执。
-const {request, capture} = usePluginRequests(() => JSON.stringify([props.target?.client, props.target?.account, props.target?.target, props.library?.kind, props.library?.key]))
 const emit = defineEmits<{ expired: []; selectTarget: [] }>()
 const targetName = ref(props.target?.name ?? props.library?.name ?? '')
 /** 2026/11/04：刷新名称使用真实目标引用，迟到结果不能替换其他聊天名称。 */
@@ -77,6 +75,10 @@ async function refreshName() {
 const panel = ref(props.library?.kind === 'memory' ? 'profile' : props.library?.kind ?? 'activity')
 // 2026/11/10：资源键的命名空间不等于插件归属；活动时间线属于系统原生功能。
 const resourcePlugin = (resource: string) => resource === 'activity' ? undefined : resource === 'schedules' ? 'agent.automation' : 'agent.cognition'
+const {request, capture} = usePluginRequests(
+  () => JSON.stringify([props.target?.client, props.target?.account, props.target?.target, props.library?.kind, props.library?.key, panel.value]),
+  () => pluginEnabled(resourcePlugin(panel.value)),
+)
 const ElMessageBox = usePluginDialogs(() => resourcePlugin(panel.value))
 const busy = ref(false)
 const error = ref('')
@@ -104,7 +106,7 @@ const personalityKey = ref(props.library?.kind === 'personality' ? props.library
 const field = ref('speakingStyle')
 const text = ref('')
 const pending = ref<Pending>()
-const receipt = ref<Receipt>()
+const receipt = ref<(Receipt & {resource: Pending['resource']})>()
 const dirty = computed(() => !!text.value.trim())
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 const fieldNames: Record<string, string> = { speakingStyle: '说话风格', relationshipStyle: '相处风格', 'speaking detail': '表达细节', relationship: '相处细节' }
@@ -136,13 +138,13 @@ watch(tabs, available => {
 watch(pluginAvailability, () => {
   if (!pluginEnabled('agent.cognition')) {
     memory.value = undefined; profile.value = undefined; layers.value = undefined; personality.value = undefined; profileLearned.value = undefined
-    text.value = ''; pending.value = undefined; receipt.value = undefined
-    bases.value = []; correctionBases.value = {}; selectedUser.value = undefined; notice.value = ''; error.value = ''
+    text.value = ''; subject.value = ''; topic.value = ''; namespace.value = ''; personalityKey.value = ''
+    bases.value = []; correctionBases.value = {}; selectedUser.value = undefined
   }
-  if (!pluginEnabled('agent.automation')) {
-    schedules.value = undefined
-    if (pending.value?.resource === 'schedules') { pending.value = undefined; receipt.value = undefined; notice.value = ''; error.value = '' }
-  }
+  if (!pluginEnabled('agent.automation')) schedules.value = undefined
+  if (pending.value && !pluginEnabled(resourcePlugin(pending.value.resource))) pending.value = undefined
+  if (receipt.value && !pluginEnabled(resourcePlugin(receipt.value.resource))) receipt.value = undefined
+  if (!pluginEnabled(resourcePlugin(panel.value))) { notice.value = ''; error.value = '' }
 }, {flush: 'sync'})
 // 2026/11/06：包含嵌套工作区的草稿；未激活页面不安装活动轮询。
 usePageDraft(() => ({dirty: dirty.value, pending: !!pending.value, busy: busy.value}))
@@ -272,8 +274,9 @@ async function choosePanel(value: string) {
 }
 
 async function finish(value: unknown) {
-  const result = confirmedReceipt(value, pending.value)
-  receipt.value = result
+  const original = pending.value
+  const result = confirmedReceipt(value, original)
+  receipt.value = {...result, resource: original!.resource}
   pending.value = undefined
   if (result.status !== 'APPLIED' && result.status !== 'UNCHANGED') {
     error.value = `本次没有提交新修改：${result.status === 'CONFLICT' ? '版本冲突，请重新读取并确认' : result.status}。`
@@ -395,7 +398,7 @@ watch(() => JSON.stringify([props.target?.client, props.target?.account, props.t
   targetName.value = props.target?.name ?? props.library?.name ?? ''
   events.value = []; timeline.value = undefined; memory.value = undefined; profile.value = undefined; personality.value = undefined; layers.value = undefined; profileLearned.value = undefined
   namespace.value = ''; personalityKey.value = ''; receipt.value = undefined; notice.value = ''; error.value = ''
-  subject.value = ''; selectedUser.value = undefined
+  subject.value = ''; selectedUser.value = undefined; pending.value = undefined; text.value = ''
   schedules.value = undefined
   void run(loadPanel)
 })

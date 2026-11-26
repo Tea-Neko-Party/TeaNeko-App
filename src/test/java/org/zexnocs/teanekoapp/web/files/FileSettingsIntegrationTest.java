@@ -4,6 +4,11 @@ package org.zexnocs.teanekoapp.web.files;
 
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
+import org.zexnocs.teanekoplugin.agent.automation.AutomationPlugin;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
+import org.zexnocs.teanekoplugin.agent.social.SocialPlugin;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.zexnocs.teanekoagent.component.llm.LLMComponent;
@@ -27,7 +32,6 @@ import org.zexnocs.teanekocore.file_config.api.IFileConfigData;
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
@@ -44,7 +48,6 @@ import java.util.ConcurrentModificationException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -111,7 +114,7 @@ class FileSettingsIntegrationTest {
         doReturn(StickerModelFileSettings.class).when(fixture.scanner).getBeanClass(adapter);
         fixture.directory.reload();
         fixture.files.get(WebSecurityFileConfig.class).setLocalAllowlistEnabled(false);
-        var plugins = new PluginRegistry(List.of(() -> new PluginDescriptor("agent.expression", "1", 1, Set.of(), false)));
+        var plugins = PluginRegistries.enabled(ExpressionPlugin.class);
         var service = new FileSettingsService(fixture.directory, fixture.files, plugins, fixture.journal, Runnable::run);
         var view = result(service.read("agent.sticker-model", () -> { }));
         var values = mapper.readTree("""
@@ -494,12 +497,10 @@ class FileSettingsIntegrationTest {
         // 2026/11/07：旧配置没有模型区授权也默认开放，收紧模式在保存完成后单独验证。
         security.setLocalAllowlistEnabled(false);
         security.setFileSections(List.of());
-        var plugins = new PluginRegistry(List.of(
-                () -> new PluginDescriptor("teaneko.agent", "4.9.0-l", 1, Set.of(), true),
-                () -> new PluginDescriptor("agent.cognition", "4.9.0-l", 1, Set.of("teaneko.agent")),
-                () -> new PluginDescriptor("agent.expression", "4.9.0-l", 1, Set.of("teaneko.agent")),
-                () -> new PluginDescriptor("agent.social", "4.9.0-l", 1, Set.of("teaneko.agent")),
-                () -> new PluginDescriptor("agent.automation", "4.9.0-l", 1, Set.of("teaneko.agent"))));
+        var plugins = PluginRegistries.enabled(CognitionPlugin.class,
+                ExpressionPlugin.class,
+                SocialPlugin.class,
+                AutomationPlugin.class);
         for (var id : List.of("agent.cognition", "agent.expression", "agent.social", "agent.automation")) {
             plugins.setEnabled(id, false);
         }

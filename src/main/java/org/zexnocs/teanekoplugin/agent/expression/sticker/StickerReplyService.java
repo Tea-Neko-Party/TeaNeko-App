@@ -1,22 +1,24 @@
 package org.zexnocs.teanekoplugin.agent.expression.sticker;
 
-import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
-
-// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
-
-// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
-
-// 2026/11/07：按插件归属迁移业务实现，保留底层契约、持久标识和事务边界。
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
 import com.fasterxml.jackson.annotation.JsonIgnoreType;
 import org.jspecify.annotations.Nullable;
-import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
-import org.zexnocs.teanekoplugin.support.PluginTaskScope;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
+import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
+import org.zexnocs.teanekoagent.llm.framework.message.LLMMessageCodec;
+import org.zexnocs.teanekoagent.llm.framework.tool.ToolInvocationResult;
+import org.zexnocs.teanekoagent.runtime.AgentActivity;
+import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
+import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptFragment;
+import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptInput;
+import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionStoppedException;
+import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
+import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
+import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionClientRegistry;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionRuntime;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionSettings;
@@ -26,19 +28,8 @@ import org.zexnocs.teanekoplugin.agent.expression.expression.ReplyPlans;
 import org.zexnocs.teanekoplugin.agent.expression.expression.ReplySendContext;
 import org.zexnocs.teanekoplugin.agent.expression.expression.file_config.AgentExpressionFileConfig;
 import org.zexnocs.teanekoplugin.agent.expression.expression.file_config.AgentMediaReplyFileConfig;
-import org.zexnocs.teanekoagent.llm.framework.message.LLMMessageCodec;
-import org.zexnocs.teanekoagent.llm.framework.tool.ToolInvocationResult;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.file_config.AgentStickerFileConfig;
-import org.zexnocs.teanekoagent.integration.message.NativeMessageSources;
-import org.zexnocs.teanekoagent.runtime.AgentActivity;
-import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
-import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptFragment;
-import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptInput;
-import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionStoppedException;
-import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
-import org.zexnocs.teanekocore.utils.StableDigest;
+import org.zexnocs.teanekoplugin.support.PluginTaskScope;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -71,6 +62,11 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
+// 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
+// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
+// 2026/11/07：按插件归属迁移业务实现，保留底层契约、持久标识和事务边界。
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
+
 /**
  * 将当前资源资料、真实目录回执和原平台发送连接；签名只绑定本请求，不授予其他 scope 权限。
  * 查询缓存、轮次和展示窗口有界；文件占用持续到真实在途工作收尾，取消不提前释放原文件。
@@ -87,11 +83,12 @@ import java.util.concurrent.TimeUnit;
  * <br>2026/11/07：按插件归属迁移业务实现，保留原配置与持久化契约。
  * <br>2026/11/07：资料准备、目录查询和媒体发送按插件代次登记，停用等待真实资源收尾。
  * <br>2026/11/07：业务参数由所属组件解释，实时复核装配与插件资格。
+ * <br>2026/11/21：图库工具在同包内复核目录查询资格。
  *
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.6.2-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Component
 @org.zexnocs.teanekocore.plugin.PluginOwned("agent.expression")
@@ -216,7 +213,7 @@ public final class StickerReplyService implements AutoCloseable, IPluginLifecycl
      * @return 本轮可使用目录工具时为真
      * @throws StickerReplyException 当已经提供的目录校验失败时
      */
-    public boolean canList(AgentRunRequest request, @Nullable AgentPromptInput input) {
+    boolean canList(AgentRunRequest request, @Nullable AgentPromptInput input) {
         if (input == null || input.fragments().stream().noneMatch(f -> f.name().equals(FRAGMENT))
                 || input.fragments().stream().noneMatch(f -> f.name().equals(ExpressionRuntime.FRAGMENT))) {
             return false;

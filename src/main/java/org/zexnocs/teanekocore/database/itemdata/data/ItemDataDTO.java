@@ -11,9 +11,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 可以直接使用的物品数据传输对象
+ * <br>2026/11/21：共享引用可以跨线程看见提交后的元数据变更。
  *
  * @author zExNocs
  * @date 2026/02/16
+ * @version 4.9.1-l
  */
 public class ItemDataDTO<T extends IItemMetadata> implements IItemDataDTO<T> {
     /// 所属的服务
@@ -33,7 +35,7 @@ public class ItemDataDTO<T extends IItemMetadata> implements IItemDataDTO<T> {
 
     /// 物品元数据
     @Getter
-    private T metadata;
+    private volatile T metadata;
 
     /// 元数据的类类型
     @Getter

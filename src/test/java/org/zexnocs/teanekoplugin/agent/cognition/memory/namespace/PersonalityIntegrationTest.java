@@ -1,13 +1,10 @@
 package org.zexnocs.teanekoplugin.agent.cognition.memory.namespace;
 
-import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
-
-// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
-
-// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
+import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
+import org.zexnocs.teanekoagent.integration.config.AgentScopeFieldChecker;
 import org.zexnocs.teanekoagent.llm.framework.input.interfaces.ILLMPrompt;
 import org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionService;
 import org.zexnocs.teanekoagent.llm.framework.interaction.LLMInteractionSettings;
@@ -24,23 +21,6 @@ import org.zexnocs.teanekoagent.llm.framework.response.LLMResult;
 import org.zexnocs.teanekoagent.llm.framework.response.LLMUsage;
 import org.zexnocs.teanekoagent.llm.framework.response.interfaces.ILLMResult;
 import org.zexnocs.teanekoagent.llm.framework.structured.LLMJsonTestSupport;
-import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationWindow;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityCorrection;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityLearningService;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityLearningSettings;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityManagementCommand;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityManagementResult;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityService;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.StyleObservationService;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.adapter.ConfiguredPersonalities;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.adapter.EasyDataPersonalityStore;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.configuration.file_config.AgentPersonalityDefinition;
-import org.zexnocs.teanekoplugin.agent.cognition.personality.configuration.file_config.AgentPersonalityFileConfig;
-import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
-import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
-import org.zexnocs.teanekoagent.integration.config.AgentScopeFieldChecker;
 import org.zexnocs.teanekoagent.runtime.AgentActivity;
 import org.zexnocs.teanekoagent.runtime.AgentActorContext;
 import org.zexnocs.teanekoagent.runtime.AgentDefinition;
@@ -60,6 +40,7 @@ import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationEngine;
 import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationOptions;
 import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationService;
 import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationSettings;
+import org.zexnocs.teanekoagent.runtime.conversation.AgentConversationWindow;
 import org.zexnocs.teanekoagent.runtime.conversation.AgentQueueSettings;
 import org.zexnocs.teanekoagent.runtime.prompt.IAgentPromptSource;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
@@ -68,6 +49,20 @@ import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.database.configdata.interfaces.IConfigDataService;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityCorrection;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityLearningService;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityLearningSettings;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityManagementCommand;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityManagementResult;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.PersonalityService;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.StyleObservationService;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.adapter.ConfiguredPersonalities;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.adapter.EasyDataPersonalityStore;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.configuration.file_config.AgentPersonalityDefinition;
+import org.zexnocs.teanekoplugin.agent.cognition.personality.configuration.file_config.AgentPersonalityFileConfig;
+import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -105,6 +100,9 @@ import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+
+// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
+// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
 
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
@@ -315,7 +313,7 @@ class PersonalityIntegrationTest {
             assertEquals(List.of(candidate), h.store.state(Objects.requireNonNull(changed.backupKey())).toCompletableFuture().join().orElseThrow().corrections());
             var next = request(scope); var engine = new AgentConversationEngine(h.db.mapper);
             var stamp = Objects.requireNonNull(custom.conversation());
-            var own = engine.prepare(next, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults()).signature().bytes();
+            var own = engine.prepare(next, stamp, AgentConversationWindow.empty(), AgentConversationOptions.defaults(), 0).signature().bytes();
             var persona = h.personality.resolve(scope, control).toCompletableFuture().join();
             h.options.set(new AgentConversationOptions(40, own + engine.personalityBytes(persona) + 2, 32, 1048576));
             var bounded = h.mailbox.run(h.handle, next).toCompletableFuture().join(); assertEquals(AgentRunResult.Status.SUCCESS, bounded.status());

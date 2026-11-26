@@ -42,7 +42,8 @@ async function run(action: (current: number) => Promise<void>) {
 }
 
 async function loadTargets(current: number, more = false) {
-  if (!client.value || !account.value) { targets.value = []; next.value = ''; return }
+  if (!more) { targets.value = []; next.value = '' }
+  if (!client.value || !account.value) return
   const query = new URLSearchParams({after: more ? next.value : '', kind: ''})
   const page = await request<Page>(`clients/${part(client.value)}/accounts/${part(account.value)}/targets?${query}`)
   if (current !== generation) return
@@ -51,7 +52,8 @@ async function loadTargets(current: number, more = false) {
 }
 
 async function loadAccounts(current: number, preferred = '') {
-  if (!client.value) { accounts.value = []; account.value = ''; targets.value = []; next.value = ''; return }
+  accounts.value = []; account.value = ''; targets.value = []; next.value = ''
+  if (!client.value) return
   const result = await request<Account[]>(`clients/${part(client.value)}/accounts`)
   if (current !== generation) return
   accounts.value = result
@@ -103,7 +105,7 @@ onBeforeUnmount(() => generation++)
   <div ref="root" class="agent-target-picker">
     <ElCard shadow="never">
       <h2>{{ title }} · 选择聊天</h2>
-      <p class="small muted">选择平台与账号后，点击聊天卡片进入。</p>
+      <ElButton v-if="error" text :disabled="busy" @click="run(current => loadAccounts(current, account))">重新读取目录</ElButton>
       <ElAlert v-if="error" :title="error" type="error" :closable="false" />
       <div class="settings-toolbar">
         <label>聊天平台<ElSelect :model-value="client" :aria-label="title + '聊天平台'" :disabled="busy" @update:model-value="chooseClient"><ElOption v-for="item in available" :key="item.clientId" :label="item.name" :value="item.clientId" /></ElSelect></label>
@@ -116,7 +118,7 @@ onBeforeUnmount(() => generation++)
           <span class="chat-kind"><ConsoleIcon :name="item.kind === 'GROUP' ? 'group' : item.kind === 'PRIVATE' ? 'private' : 'other'" />{{ item.kind === 'GROUP' ? '群聊' : item.kind === 'PRIVATE' ? '私聊' : '其他' }}</span><strong>{{ item.name }}</strong>
         </button>
       </div>
-      <ElEmpty v-if="!visible.length && !busy" description="暂无匹配聊天，可刷新目录或切换平台与账号" :image-size="60" />
+      <ElEmpty v-if="!visible.length && !busy" :description="next ? '已加载的聊天中没有匹配项，可继续加载' : '当前账号没有匹配的聊天'" :image-size="60" />
       <ElButton v-if="next" text :disabled="busy" @click="run(current => loadTargets(current, true))">加载更多聊天</ElButton>
     </ElCard>
   </div>

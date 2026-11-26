@@ -15,10 +15,11 @@ import java.util.UUID;
  * @param decayRate 动态变化率
  * @param fixed 静态概率
  * <br>2026/11/07：按插件归属迁移业务实现，保留原配置与持久化契约。
+ * <br>2026/11/21：仅公开按候选判定采样结果的入口。
  * @author zExNocs
  * @date 2026/11/07
  * @since 4.8.7-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 public record StickerAnalysisSampling(Mode mode, double minimum, double maximum, double decayRate, double fixed) {
     /**
@@ -42,7 +43,7 @@ public record StickerAnalysisSampling(Mode mode, double minimum, double maximum,
      * @param activeCount 当前有效素材数
      * @return 本次使用的概率；动态公式为 min + (max-min) × exp(-(rate×n)²)
      */
-    public double probability(long activeCount) {
+    private double probability(long activeCount) {
         double scaled = decayRate * Math.max(0, activeCount);
         return mode == Mode.STATIC ? fixed : minimum + (maximum - minimum) * Math.exp(-scaled * scaled);
     }

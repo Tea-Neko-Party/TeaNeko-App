@@ -30,6 +30,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
@@ -54,7 +55,9 @@ class CareIntegrationTest {
     @Test void reservesOneCandidateAndCountsOnlyConfirmedDelivery() {
         try (var h = new Harness(); var control = ExecutionControl.create()) {
             var first = h.service.prepare(h.target, h.reference, UUID.randomUUID(), control).toCompletableFuture().join().orElseThrow();
-            assertTrue(first.context().contains("当前是与该用户的私聊"));
+            var context = first.context();
+            assertTrue(context.contains("当前是与该用户的私聊"));
+            assertFalse(context.contains("心情倾向"));
             assertTrue(h.service.prepare(h.target, h.reference, UUID.randomUUID(), control).toCompletableFuture().join().isEmpty());
             first.verify(control).toCompletableFuture().join();
             first.finish(Delivery.SENT).toCompletableFuture().join();

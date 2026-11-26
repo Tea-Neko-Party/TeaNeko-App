@@ -17,9 +17,11 @@ import java.util.UUID;
 
 /**
  * 物品数据传输对象服务类
+ * <br>2026/11/21：元数据为空的物品也保留已声明的类型。
  *
  * @author zExNocs
  * @date 2026/02/16
+ * @version 4.9.1-l
  */
 @Service
 public class ItemDataDtoService implements IItemDataDtoService {
@@ -82,7 +84,7 @@ public class ItemDataDtoService implements IItemDataDtoService {
         Class<?> metadataClass = null;
         var rawMetadataType = itemDataObject.getMetadataType();
         var rawMetadata = itemDataObject.getMetadata();
-        if (rawMetadataType != null && rawMetadata != null) {
+        if (rawMetadataType != null) {
             metadataClass = itemMetadataScanner.getClassFromType(rawMetadataType);
             if (metadataClass == null) {
                 throw new InvalidMetadataTypeException("""
@@ -97,12 +99,14 @@ public class ItemDataDtoService implements IItemDataDtoService {
                         .formatted(uuid.toString(), rawMetadataType, clazz.getName())
                 );
             }
-            try {
-                metadata = clazz.cast(objectMapper.readValue(rawMetadata, metadataClass));
-            } catch (Exception e) {
-                logger.errorWithReport("ItemDataService", """
+            if (rawMetadata != null) {
+                try {
+                    metadata = clazz.cast(objectMapper.readValue(rawMetadata, metadataClass));
+                } catch (tools.jackson.core.JacksonException e) {
+                    logger.errorWithReport("ItemDataService", """
                                 解析物品数据 UUID: %s 的元数据时发生错误，元数据类型: %s。"""
                         .formatted(uuid.toString(), rawMetadataType), e);
+                }
             }
         }
         return new ItemDataDTO<>(

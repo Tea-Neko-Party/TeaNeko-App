@@ -311,10 +311,10 @@ JDK 行为已用本地 JDK 25 `java.base/java/util/concurrent/ScheduledThreadPoo
 
 | 已有测试源码 | 已有验证方向 | 本次建议新增的关键边界 |
 | --- | --- | --- |
-| [PluginRuntimeTest](../../../src/test/java/org/zexnocs/teanekocore/plugin/PluginRuntimeTest.java) | 目录冲突、插件代次、异步拦截真实完成 | 将相同的确定性要求覆盖到旧客户端、内容和命令目录 |
+| [PluginRuntimeTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/82f097e23399f1cfde5b5c1787853d6496f7d6e4/src/test/java/org/zexnocs/teanekocore/plugin/PluginRuntimeTest.java) | 目录冲突、插件代次、异步拦截真实完成 | 将相同的确定性要求覆盖到旧客户端、内容和命令目录 |
 | [AgentAssemblyTest](../../../src/test/java/org/zexnocs/teanekoagent/component/AgentAssemblyTest.java) | 新记录纯 LLM、旧记录兼容、参数与依赖、秘密保留、客户端贡献选择 | 新组件从配置保存到恢复执行的完整闭环；其中单系统参数测试不等于完整宿主轮次 |
 | [AgentServiceTest](../../../src/test/java/org/zexnocs/teanekoagent/runtime/AgentServiceTest.java) | 实际轮次中，未装人格时记忆与表达仍执行；最小装配不调用记忆、人格和工具 | 新扩展只新增实现仍能参加主链，停用、取消及版本变化继续生效 |
-| [AgentPluginIntegrationTest](../../../src/test/java/org/zexnocs/teanekoagent/runtime/AgentPluginIntegrationTest.java) | 实际轮次安装能力、插件变更、决策与停止 | 与组件装配用例复用守卫场景，不重复只测注册成功 |
+| [AgentPluginIntegrationTest](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/36e0188689e0a7b35633e13e9b509ffaa7a0e692/src/test/java/org/zexnocs/teanekoagent/runtime/AgentPluginIntegrationTest.java) | 实际轮次安装能力、插件变更、决策与停止 | 与组件装配用例复用守卫场景，不重复只测注册成功 |
 | [SystemPipelineTest](../../../src/test/java/org/zexnocs/teanekocore/framework/composition/SystemPipelineTest.java) | 写入依赖、实体租约、取消及迟到补丁 | 同阶段续体的执行域，装配后的参数版本及受保护组件边界 |
 | [APIResponseExecutionTest](../../../src/test/java/org/zexnocs/teanekocore/api_response/APIResponseExecutionTest.java) | 排队取消、真实订阅释放、超时与迟到缓存写入 | 新准入额度在实际收敛时释放，不受外层提前完成干扰 |
 | [CommandScannerContractTest](../../../src/test/java/org/zexnocs/teanekocore/command/CommandScannerContractTest.java) | 命令异步签名和实际生产类合同 | 重名拒绝、失败重载保留目录 |

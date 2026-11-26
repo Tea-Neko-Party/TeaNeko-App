@@ -9,12 +9,14 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * onebot 发送数据的基类。
+ * <br>2026/11/21：重试保留动作及参数，并为该次发送生成新的 echo。
  *
- * @param <S> sned params 数据类型，必须实现ISendParamsData接口。
+ * @param <S> 发送参数类型
  * @param <R> 响应数据类型。
  * @author zExNocs
  * @date 2026/02/28
  * @since 4.0.11
+ * @version 4.9.1-l
  */
 @Getter
 public class OnebotSendData<S extends ISendParamsData<R>, R> extends AbstractJsonSendData<R> {
@@ -40,5 +42,10 @@ public class OnebotSendData<S extends ISendParamsData<R>, R> extends AbstractJso
         super(client, mapper, params.getResponseDataType());
         this.params = params;
         this.action = params.getAction();
+    }
+
+    @Override
+    public @NonNull OnebotSendData<S, R> forRetry() {
+        return new OnebotSendData<>(params, getClient(), getObjectMapper());
     }
 }

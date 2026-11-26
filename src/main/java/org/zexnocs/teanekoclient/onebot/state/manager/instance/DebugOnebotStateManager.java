@@ -7,24 +7,24 @@ import org.zexnocs.teanekoclient.onebot.state.OnebotState;
 import org.zexnocs.teanekoclient.onebot.state.OnebotStateCommand;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.IOnebotStateManager;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.OnebotStateManager;
-import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.command.api.CommandPermission;
 import org.zexnocs.teanekocore.command.event.CommandDispatchEvent;
 import org.zexnocs.teanekocore.command.event.CommandExecuteEvent;
 
 /**
  * 只允许与 debugger 交互。
+ * <br>2026/11/21：发送拦截交由原发送任务统一结算。
  *
  * @see OnebotState#DEBUG
  * @author zExNocs
  * @date 2026/03/15
  * @since 4.3.3
+ * @version 4.9.1-l
  */
 @RequiredArgsConstructor
 @OnebotStateManager(OnebotState.DEBUG)
 public class DebugOnebotStateManager implements IOnebotStateManager {
     private final OnebotDebuggerService onebotDebuggerService;
-    private final ITaskService iTaskService;
 
     /**
      * 处理 command dispatch event
@@ -72,6 +72,6 @@ public class DebugOnebotStateManager implements IOnebotStateManager {
             return;
         }
         // 否则取消
-        event.safeSetCancelled(iTaskService);
+        event.cancelBeforeSend();
     }
 }

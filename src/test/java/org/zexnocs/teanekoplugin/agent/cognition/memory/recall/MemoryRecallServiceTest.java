@@ -2,35 +2,55 @@ package org.zexnocs.teanekoplugin.agent.cognition.memory.recall;
 
 // 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.zexnocs.teanekoagent.runtime.AgentActorContext;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryEventTime;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactGenerationException;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactProvenance;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactRecord;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactSource;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.MemoryFactValue;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.fact.*;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
-import org.zexnocs.teanekoagent.runtime.AgentActorContext;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 验证共享证据筛选、确定性排序、完整性及实际 JSON 预算，不依赖数据库或模型。
@@ -47,6 +67,8 @@ import static org.mockito.Mockito.*;
  */
 @Timeout(10)
 class MemoryRecallServiceTest {
+    private static final MemoryRecallQuery ALL = new MemoryRecallQuery(null, null, Set.of(), Set.of(), List.of(), null, null, true);
+
     private final Instant now = Instant.parse("2026-10-29T01:00:00Z");
     private final AgentScope scope = new AgentScope("客户端", "群");
     private final UUID firstSubject = UUID.randomUUID();
@@ -117,7 +139,7 @@ class MemoryRecallServiceTest {
         var service = new MemoryRecallService(store, defaults, Clock.fixed(now, ZoneOffset.UTC), queue::add, items -> mapper.writeValueAsString(items).length());
         verifyNoInteractions(store, defaults); when(defaults.settings()).thenReturn(settings);
         when(store.scan(MemoryNamespaceId.SHARED, 0, 1000)).thenReturn(CompletableFuture.completedFuture(scan(List.of(), true)));
-        var result = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
+        var result = service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
         verifyNoInteractions(store); assertFalse(result.isDone()); queue.remove().run(); assertFalse(result.isDone()); queue.remove().run();
         assertTrue(result.join().definitivelyEmpty()); verify(defaults, times(1)).settings();
     }
@@ -128,7 +150,7 @@ class MemoryRecallServiceTest {
                 AgentActorContext.Origin.USER, Optional.of(secondSubject), "乙平台用户", "另一消息", "另一目标");
         var second = MemoryRecallEvidence.from(new MemoryFactRecord(new UUID(0, 2), MemoryNamespaceId.SHARED, 0, 0, secondSubject,
                 value("乙喜欢书"), new MemoryFactSource(UUID.randomUUID(), "另一次新增", actor), now.minusSeconds(10), now.minusSeconds(10), false));
-        var result = recall(List.of(first, second), MemoryRecallQuery.all(), new MemoryRecallLimits(20, 100000, 1000));
+        var result = recall(List.of(first, second), ALL, new MemoryRecallLimits(20, 100000, 1000));
         assertEquals(Set.of(firstSubject, secondSubject), result.evidence().stream().map(MemoryRecallEvidence::subjectId).collect(java.util.stream.Collectors.toSet()));
         assertEquals(actor, result.evidence().getFirst().source().actor()); assertTrue(result.limits().isEmpty());
     }
@@ -178,7 +200,7 @@ class MemoryRecallServiceTest {
                 MemoryFactValue.Importance.NORMAL, MemoryEventTime.unknown(), now.plusNanos(1)));
         var service = new MemoryRecallService((id, gen, max) -> CompletableFuture.completedFuture(scan(List.of(expired, live), true)), () -> settings,
                 clock, Runnable::run, items -> mapper.writeValueAsString(items).length());
-        var result = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.INJECTION, null)).toCompletableFuture().join();
+        var result = service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.INJECTION, null)).toCompletableFuture().join();
         assertEquals(List.of(live), result.evidence()); assertEquals(now, result.observedAt()); verify(clock, times(1)).instant();
     }
 
@@ -190,7 +212,7 @@ class MemoryRecallServiceTest {
         var lower = new MemoryFactValue(MemoryFactValue.Kind.FACT, "同等级", List.of(), .5, MemoryFactValue.Importance.NORMAL, MemoryEventTime.unknown(), null);
         var one = evidence(1, firstSubject, lower); var two = evidence(2, firstSubject, lower);
         var newer = MemoryRecallEvidence.from(new MemoryFactRecord(new UUID(0, 5), MemoryNamespaceId.SHARED, 0, 0, firstSubject, lower, source, now, now, false));
-        var result = recall(List.of(two, important, newer, one, confident), MemoryRecallQuery.all(), new MemoryRecallLimits(20, 100000, 1000));
+        var result = recall(List.of(two, important, newer, one, confident), ALL, new MemoryRecallLimits(20, 100000, 1000));
         assertEquals(List.of(important, confident, newer, one, two), result.evidence());
     }
 
@@ -199,10 +221,10 @@ class MemoryRecallServiceTest {
         var items = new ArrayList<MemoryRecallEvidence>(); for (int i = 1; i <= 30; i++) { items.add(evidence(i, firstSubject, value("事实" + i))); }
         var service = service((id, gen, max) -> CompletableFuture.completedFuture(scan(items, true)));
         for (var use : MemoryRecallRequest.Use.values()) {
-            var result = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), use, null)).toCompletableFuture().join();
+            var result = service.recall(new MemoryRecallRequest(reference, ALL, use, null)).toCompletableFuture().join();
             assertEquals(use == MemoryRecallRequest.Use.INJECTION ? 12 : 8, result.evidence().size()); assertEquals(Set.of(MemoryRecallResult.Limit.RESULTS), result.limits());
         }
-        var explicit = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL,
+        var explicit = service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL,
                 new MemoryRecallLimits(100, 1_000_000, 1000))).toCompletableFuture().join(); assertEquals(20, explicit.evidence().size());
     }
 
@@ -222,12 +244,12 @@ class MemoryRecallServiceTest {
         var huge = evidence(1, firstSubject, value("较长证据".repeat(300)));
         var small = evidence(2, firstSubject, value("含引号\"、换行\n与表情😀"));
         int exact = mapper.writeValueAsString(List.of(small)).length();
-        var result = recall(List.of(huge, small), MemoryRecallQuery.all(), new MemoryRecallLimits(20, exact, 1000));
+        var result = recall(List.of(huge, small), ALL, new MemoryRecallLimits(20, exact, 1000));
         assertEquals(List.of(small), result.evidence()); assertEquals(exact, result.characters()); assertEquals(2, result.matched());
         assertEquals(Set.of(MemoryRecallResult.Limit.CHARACTERS), result.limits());
-        var empty = recall(List.of(small), MemoryRecallQuery.all(), new MemoryRecallLimits(20, exact - 1, 1000));
+        var empty = recall(List.of(small), ALL, new MemoryRecallLimits(20, exact - 1, 1000));
         assertTrue(empty.evidence().isEmpty()); assertFalse(empty.definitivelyEmpty()); assertEquals(2, empty.characters());
-        var both = recall(List.of(huge, small), MemoryRecallQuery.all(), new MemoryRecallLimits(20, 100000, 1000));
+        var both = recall(List.of(huge, small), ALL, new MemoryRecallLimits(20, 100000, 1000));
         assertEquals(mapper.writeValueAsString(both.evidence()).length(), both.characters());
     }
 
@@ -236,7 +258,8 @@ class MemoryRecallServiceTest {
         var provenance = new MemoryFactProvenance("旧来源", "旧目标", "旧键", "旧标识", "0".repeat(64), "{\"仅供审计\":\"秘密原文\"}", Set.of("审计调整"));
         var evidence = MemoryRecallEvidence.from(new MemoryFactRecord(new UUID(0, 1), MemoryNamespaceId.SHARED, 0, 0, firstSubject,
                 value("允许检索的事实"), source, now, now, true, provenance));
-        var result = recall(List.of(evidence), MemoryRecallQuery.all(), new MemoryRecallLimits(20, 100000, 1000)); var json = mapper.writeValueAsString(result);
+        var result = recall(List.of(evidence), ALL, new MemoryRecallLimits(20, 100000, 1000));
+        var json = mapper.writeValueAsString(result);
         assertFalse(json.contains("秘密原文")); assertFalse(json.contains("审计调整")); assertFalse(json.contains("originalJson"));
         assertEquals("旧标识", Objects.requireNonNull(result.evidence().getFirst().externalOrigin()).externalId()); assertTrue(result.evidence().getFirst().locked());
     }
@@ -247,7 +270,7 @@ class MemoryRecallServiceTest {
         var service = new MemoryRecallService((id, gen, max) -> { calls.incrementAndGet(); return CompletableFuture.completedFuture(scan(List.of(), true)); },
                 () -> { if (!valid.get()) { throw new IllegalStateException("配置秘密值"); } return settings; }, Clock.fixed(now, ZoneOffset.UTC), Runnable::run,
                 items -> mapper.writeValueAsString(items).length());
-        var request = new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null);
+        var request = new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null);
         var error = assertInstanceOf(MemoryRecallException.class, failure(service.recall(request))); assertEquals(MemoryRecallException.Reason.CONFIGURATION_ERROR, error.reason());
         assertNull(error.getCause()); assertFalse(error.getMessage().contains("秘密")); assertEquals(0, calls.get());
         valid.set(true); assertTrue(service.recall(request).toCompletableFuture().join().definitivelyEmpty()); assertEquals(1, calls.get());
@@ -262,7 +285,7 @@ class MemoryRecallServiceTest {
                 (id, gen, max) -> CompletableFuture.completedFuture(scan(List.of(evidence(1, firstSubject, value("甲")), evidence(2, firstSubject, value("乙"))), true)));
         for (var source : sources) {
             var error = assertInstanceOf(MemoryRecallException.class, failure(service(source).recall(new MemoryRecallRequest(reference,
-                    MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, new MemoryRecallLimits(20, 100000, 1)))));
+                    ALL, MemoryRecallRequest.Use.TOOL, new MemoryRecallLimits(20, 100000, 1)))));
             assertEquals(MemoryRecallException.Reason.UNAVAILABLE, error.reason()); assertNull(error.getCause()); assertFalse(error.getMessage().contains("秘密"));
         }
     }
@@ -272,7 +295,7 @@ class MemoryRecallServiceTest {
         for (boolean missing : List.of(true, false)) {
             var original = new MemoryFactGenerationException(missing); original.addSuppressed(new IllegalStateException("秘密正文"));
             var error = assertInstanceOf(MemoryFactGenerationException.class, failure(service((id, gen, max) -> CompletableFuture.failedFuture(original)).recall(
-                    new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null))));
+                    new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null))));
             assertEquals(missing, error.missingNamespace()); assertNull(error.getCause()); assertEquals(0, error.getSuppressed().length);
         }
     }
@@ -283,7 +306,7 @@ class MemoryRecallServiceTest {
             var calls = new AtomicInteger(); var service = new MemoryRecallService((id, gen, max) -> CompletableFuture.completedFuture(scan(List.of(), true)),
                     () -> settings, Clock.fixed(now, ZoneOffset.UTC), action -> { if (calls.incrementAndGet() == rejectedCall) { throw new RejectedExecutionException("测试拒绝调度。"); } action.run(); },
                     items -> mapper.writeValueAsString(items).length());
-            var error = assertInstanceOf(MemoryRecallException.class, failure(service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null))));
+            var error = assertInstanceOf(MemoryRecallException.class, failure(service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null))));
             assertEquals(MemoryRecallException.Reason.UNAVAILABLE, error.reason());
         }
     }
@@ -296,7 +319,7 @@ class MemoryRecallServiceTest {
         var queue = new ConcurrentLinkedQueue<Runnable>(); var pending = new CompletableFuture<MemoryRecallScan>(); var measured = new AtomicReference<Thread>();
         var service = new MemoryRecallService((id, gen, max) -> pending, () -> settings, Clock.fixed(now, ZoneOffset.UTC), queue::add,
                 items -> { measured.set(Thread.currentThread()); return mapper.writeValueAsString(items).length(); });
-        var result = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
+        var result = service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
         Objects.requireNonNull(queue.poll()).run(); var databaseThread = Thread.ofPlatform().start(() -> pending.complete(scan(List.of(), true))); databaseThread.join();
         assertNull(measured.get()); assertFalse(result.isDone()); Objects.requireNonNull(queue.poll()).run(); assertTrue(result.join().definitivelyEmpty());
         assertNotSame(databaseThread, measured.get());
@@ -305,12 +328,12 @@ class MemoryRecallServiceTest {
     /** 验证取消观察不取消来源任务，错误度量器异常结束而不是越过字符预算。 */
     @Test void observerCancellationAndBrokenMeasurerHaveExplicitSemantics() {
         var pending = new CompletableFuture<MemoryRecallScan>(); var result = service((id, gen, max) -> pending).recall(
-                new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
+                new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null)).toCompletableFuture();
         assertTrue(result.cancel(false)); assertFalse(pending.isCancelled()); pending.complete(scan(List.of(), true));
         for (int invalid : List.of(-1, 0, 1, 20)) {
             var service = new MemoryRecallService((id, gen, max) -> CompletableFuture.completedFuture(scan(List.of(), true)), () -> settings,
                     Clock.fixed(now, ZoneOffset.UTC), Runnable::run, items -> invalid);
-            assertInstanceOf(MemoryRecallException.class, failure(service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null))));
+            assertInstanceOf(MemoryRecallException.class, failure(service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null))));
         }
     }
 
@@ -334,8 +357,9 @@ class MemoryRecallServiceTest {
         var pending = new CompletableFuture<MemoryRecallScan>(); var scannedLimit = new AtomicInteger();
         var service = new MemoryRecallService((id, gen, max) -> { scannedLimit.set(max); return pending; }, snapshot::get,
                 Clock.fixed(now, ZoneOffset.UTC), Runnable::run, items -> mapper.writeValueAsString(items).length());
-        var request = new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, new MemoryRecallLimits(100, 1_000_000, 10000));
-        var first = service.recall(new MemoryRecallRequest(reference, MemoryRecallQuery.all(), MemoryRecallRequest.Use.TOOL, null)); assertEquals(10, scannedLimit.get());
+        var request = new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, new MemoryRecallLimits(100, 1_000_000, 10000));
+        var first = service.recall(new MemoryRecallRequest(reference, ALL, MemoryRecallRequest.Use.TOOL, null));
+        assertEquals(10, scannedLimit.get());
         snapshot.set(new MemoryRecallSettings(2, 2, 3, 100000, 5));
         pending.complete(scan(List.of(evidence(1, firstSubject, value("甲")), evidence(2, firstSubject, value("乙")), evidence(3, firstSubject, value("丙"))), true));
         assertEquals(1, first.toCompletableFuture().join().evidence().size());

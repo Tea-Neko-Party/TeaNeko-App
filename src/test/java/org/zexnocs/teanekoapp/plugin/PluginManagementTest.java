@@ -2,6 +2,7 @@ package org.zexnocs.teanekoapp.plugin;
 
 // 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
 
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -18,7 +19,6 @@ import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
-import org.zexnocs.teanekocore.plugin.IPluginModule;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.plugin.PluginSwitchMode;
 import org.zexnocs.teanekocore.plugin.management.ManagementContext;
@@ -384,7 +384,7 @@ class PluginManagementTest {
      */
     @Test
     void missingDependenciesAndClientCyclesStayExplicit() {
-        var registry = new PluginRegistry(List.of(module("first", Set.of(), PluginSwitchMode.HOT),
+        var registry = PluginRegistries.enabled(List.of(module("first", Set.of(), PluginSwitchMode.HOT),
                 module("second", Set.of("first"), PluginSwitchMode.HOT),
                 module("missing", Set.of("uninstalled"), PluginSwitchMode.HOT)));
         assertFalse(registry.isEnabled("missing"));
@@ -414,8 +414,8 @@ class PluginManagementTest {
      * @param mode 切换方式
      * @return 模块入口
      */
-    private static IPluginModule module(String id, Set<String> dependencies, PluginSwitchMode mode) {
-        return () -> new PluginDescriptor(id, "1", 1, dependencies, false, "测试插件", "测试资源生命周期。", "测试", mode);
+    private static PluginDescriptor module(String id, Set<String> dependencies, PluginSwitchMode mode) {
+        return new PluginDescriptor(id, "1", 1, dependencies, false, "测试插件", "测试资源生命周期。", "测试", mode);
     }
 
     /**
@@ -424,8 +424,7 @@ class PluginManagementTest {
      */
     @Test
     void hostDependenciesDoNotBlockBusinessLifecycle() throws Exception {
-        var registry = new PluginRegistry(List.of(module("business", Set.of("teaneko.agent"), PluginSwitchMode.HOT)),
-                List.of(new org.zexnocs.teanekocore.plugin.HostCapability("teaneko.agent", "1", Set.of())));
+        var registry = PluginRegistries.installed(List.of(module("business", Set.of("teaneko.agent"), PluginSwitchMode.HOT)));
         var connections = mock(PluginClientConnections.class);
         when(connections.stop("business")).thenReturn(CompletableFuture.completedStage(null));
         var runtime = new PluginRuntime(registry, connections, mock(ILogger.class));
@@ -464,7 +463,7 @@ class PluginManagementTest {
          * @param providerMode 提供者切换方式
          */
         private Fixture(Path root, MockEnvironment environment, PluginSwitchMode providerMode) {
-            registry = new PluginRegistry(List.of(module("provider", Set.of(), providerMode),
+            registry = PluginRegistries.installed(List.of(module("provider", Set.of(), providerMode),
                     module("consumer", Set.of("provider"), PluginSwitchMode.HOT)));
             var parsers = mock(FileTypeScanner.class);
             when(parsers.get(FileConfigType.YAML)).thenReturn(new YAMLFileTypeParser(environment));
@@ -483,8 +482,11 @@ class PluginManagementTest {
             var beans = new DefaultListableBeanFactory();
             beans.registerSingleton("provider", provider);
             beans.registerSingleton("consumer", consumer);
+            var contributions = new PluginContributionDirectory(List.of(), registry);
+            contributions.init();
             service = new PluginManagementService(registry, runtime, store, clients,
-                    new PluginOperationJournal(mapper, root.resolve("journal")), beans.getBeanProvider(IPluginLifecycle.class));
+                    new PluginOperationJournal(mapper, root.resolve("journal")), contributions,
+                    beans.getBeanProvider(IPluginLifecycle.class));
         }
 
         /**

@@ -158,7 +158,7 @@ class AgentObservationTest {
         }
         verifyNoInteractions(logger);
         timeline.finish(new AgentTurnReport(id, EntityId.random(), scope, AgentActivity.COMMAND,
-                AgentRunResult.Status.SUCCESS, 12, 0, 0, 0, 0, 0));
+                AgentRunResult.Status.SUCCESS, 12, 0, 0, 0, 0, 0), null);
         verify(logger, times(1)).info(eq("Agent 请求汇总"), contains(id.toString()));
         assertEquals(21, timeline.page(scope, 0, 100).events().size());
     }

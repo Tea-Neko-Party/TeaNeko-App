@@ -1,62 +1,35 @@
 package org.zexnocs.teanekoagent.component;
 
 // 2026/11/07：隔离目录复用生产插件注解，不创建业务入口实例。
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 
 // 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
 
 // 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
-
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceBindingStore;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceDefaults;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceStore;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
-import org.zexnocs.teanekoplugin.agent.social.social.SocialAccess;
-import org.zexnocs.teanekoagent.runtime.AgentActivity;
-import org.zexnocs.teanekoagent.runtime.AgentActorContext;
-import org.zexnocs.teanekoagent.runtime.AgentDefinition;
-import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
-import org.zexnocs.teanekoagent.runtime.AgentService;
-import org.zexnocs.teanekoplugin.agent.social.social.ISocialStateStore;
-import org.zexnocs.teanekoplugin.agent.social.social.SocialComponent;
-import org.zexnocs.teanekoplugin.agent.social.social.SocialState;
-import org.zexnocs.teanekoplugin.agent.social.social.SocialStateService;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.zexnocs.teanekoplugin.agent.social.affinity.AffinityComponent;
 import org.zexnocs.teanekoagent.component.llm.LLMComponent;
+import org.zexnocs.teanekoagent.component.tool.ToolComponent;
+import org.zexnocs.teanekoagent.configuration.AgentExecutionConfig;
+import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
+import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
+import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
+import org.zexnocs.teanekoagent.integration.config.ConfigDataAgentScopePolicy;
 import org.zexnocs.teanekoagent.llm.framework.interaction.ILLMInteractionService;
 import org.zexnocs.teanekoagent.llm.framework.message.LLMUserMessage;
 import org.zexnocs.teanekoagent.llm.framework.message.content.LLMContentListBuilder;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptionsSnapshot;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryComponent;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryInputSystem;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryOutputSystem;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.MemoryNamespaceConfig;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.MemoryReadAccess;
-import org.zexnocs.teanekoagent.integration.config.AgentComponentAccess;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.history.IAgentDeliveryStore;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.*;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.shared.ISharedConversationStore;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.shared.SharedMemoryPromptSource;
-import org.zexnocs.teanekoplugin.agent.social.mood.MoodComponent;
-import org.zexnocs.teanekoplugin.agent.social.social.*;
-import org.zexnocs.teanekoagent.component.tool.ToolComponent;
-import org.zexnocs.teanekoagent.configuration.AgentExecutionConfig;
-import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
-import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigManager;
-import org.zexnocs.teanekoagent.integration.config.ConfigDataAgentScopePolicy;
 import org.zexnocs.teanekoagent.plugin.AgentPluginRuntime;
 import org.zexnocs.teanekoagent.plugin.SourceAgentFeature;
-import org.zexnocs.teanekoagent.runtime.*;
+import org.zexnocs.teanekoagent.runtime.AgentActivity;
+import org.zexnocs.teanekoagent.runtime.AgentActorContext;
+import org.zexnocs.teanekoagent.runtime.AgentDefinition;
+import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoagent.runtime.AgentService;
 import org.zexnocs.teanekoagent.runtime.access.AgentAccessGate;
 import org.zexnocs.teanekoagent.runtime.access.AgentRuntimeSnapshot;
 import org.zexnocs.teanekoagent.runtime.prompt.AgentPromptException;
@@ -69,9 +42,33 @@ import org.zexnocs.teanekocore.database.configdata.interfaces.IConfigDataService
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.BeanScanner;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryComponent;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryInputSystem;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.MemoryOutputSystem;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.StoreAgentMemoryReferences;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.MemoryNamespaceConfig;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.configuration.MemoryReadAccess;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.history.IAgentDeliveryStore;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceBindingStore;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceDefaults;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.IMemoryNamespaceStore;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.AgentMemoryReferenceException;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.shared.ISharedConversationStore;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.shared.SharedMemoryPromptSource;
+import org.zexnocs.teanekoplugin.agent.social.SocialPlugin;
+import org.zexnocs.teanekoplugin.agent.social.affinity.AffinityComponent;
+import org.zexnocs.teanekoplugin.agent.social.mood.MoodComponent;
+import org.zexnocs.teanekoplugin.agent.social.social.ISocialStateStore;
+import org.zexnocs.teanekoplugin.agent.social.social.SocialAccess;
+import org.zexnocs.teanekoplugin.agent.social.social.SocialComponent;
+import org.zexnocs.teanekoplugin.agent.social.social.SocialState;
+import org.zexnocs.teanekoplugin.agent.social.social.SocialStateService;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
@@ -79,10 +76,27 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 使用真实组件扫描、作用域策略和空间引用链验证 Spring 初始化及运行阶段复核。
@@ -220,10 +234,8 @@ class SocialComponentWiringTest {
         context.register(first);
         context.registerBean(ILogger.class, () -> mock(ILogger.class));
         context.registerBean(BeanScanner.class, () -> spy(new BeanScanner(context, context.getBean(ILogger.class))));
-        context.registerBean(PluginRegistry.class, () -> new PluginRegistry(
-                List.of(() -> new PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                        PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin.class)::descriptor,
-                        PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.social.SocialPlugin.class)::descriptor)));
+        context.registerBean(PluginRegistry.class, () -> PluginRegistries.enabled(CognitionPlugin.class,
+                SocialPlugin.class));
         context.registerBean(IConfigDataService.class, () -> mock(IConfigDataService.class));
         context.registerBean(ISocialStateStore.class, () -> mock(ISocialStateStore.class));
         context.registerBean(IMemoryNamespaceStore.class, () -> mock(IMemoryNamespaceStore.class));

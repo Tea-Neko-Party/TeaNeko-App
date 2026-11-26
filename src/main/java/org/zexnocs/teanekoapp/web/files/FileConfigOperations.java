@@ -9,7 +9,11 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -45,7 +49,7 @@ public final class FileConfigOperations {
      * @param mapper 原转换器
      * @param root 宿主固定私有目录，测试可用临时目录
      */
-    public FileConfigOperations(ObjectMapper mapper, Path root) {
+    FileConfigOperations(ObjectMapper mapper, Path root) {
         this.mapper = mapper;
         this.root = root.toAbsolutePath().normalize();
     }

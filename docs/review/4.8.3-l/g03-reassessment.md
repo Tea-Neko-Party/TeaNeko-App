@@ -15,8 +15,8 @@ G03 原触发条件已经消除，可以关闭。本次没有在该修正范围�
 | 真实代理调用 | [invoke:405](../../../src/main/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolMethods.java#L405) 从本规格候选选择可接收实际 Bean 的方法并调用，不解包目标 | 不绕过 Spring advice；不把真实未公开方法的代理误当有效 |
 | 高频路径 | [select:186](../../../src/main/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolMethods.java#L186) 和调用闭包只读规格；接口发现仍只在初始化编译发生 | 未恢复每轮扫描或惰性补发现 |
 | 动态资格及异步完成 | 选择时执行条件，调用前和返回阶段后仍经 `requireAllowed`；原 CompletionStage 展开、执行控制和参数绑定保留 | 没有以缓存资格或提前成功替代实际执行 |
-| 正反初始化与两个入口 | [正式测试:203](../../../src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L203) 对不同 JDK 接口共享继承条件进行选择及实际调用；反向顺序使用全新声明类型，覆盖 Bean 入口和显式声明入口 | 排除旧静态缓存掩盖顺序问题，且观察条件/业务的实际 advice |
-| 继承业务方法 | [正式测试:218](../../../src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L218) 验证两个独立宿主复用继承业务方法，输出仍来自各自实例 | 不通过覆盖父方法回避缺陷；同一注册目录的重名拒绝未放宽 |
+| 正反初始化与两个入口 | [正式测试:203](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L203) 对不同 JDK 接口共享继承条件进行选择及实际调用；反向顺序使用全新声明类型，覆盖 Bean 入口和显式声明入口 | 排除旧静态缓存掩盖顺序问题，且观察条件/业务的实际 advice |
+| 继承业务方法 | [正式测试:218](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/d884b5e6a2b5ff5d625127debbbe86c8150cc6a4/src/test/java/org/zexnocs/teanekoagent/component/tool/TeaNekoAgentToolTest.java#L218) 验证两个独立宿主复用继承业务方法，输出仍来自各自实例 | 不通过覆盖父方法回避缺陷；同一注册目录的重名拒绝未放宽 |
 | 旧问题与撤权 | 同接口多代理的 schema/client/requires、实际调用、调用前撤权及异步等待中撤权/取消仍在工具测试内 | 既有 G02 和执行边界回归通过 |
 
 本轮检查的是上述修正及其调用链，不据此断言全部代理类型、全部 Agent 模块或新结构化输出已经无缺陷。

@@ -5,6 +5,8 @@ package org.zexnocs.teanekocore.database.itemdata;
 import lombok.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.zexnocs.teanekocore.database.itemdata.data.ItemDataObject;
+import org.zexnocs.teanekocore.database.itemdata.exception.InvalidMetadataTypeException;
 import org.zexnocs.teanekocore.database.itemdata.interfaces.IItemDataCacheService;
 import org.zexnocs.teanekocore.database.itemdata.interfaces.IItemDataDTO;
 import org.zexnocs.teanekocore.database.itemdata.interfaces.IItemDataDtoService;
@@ -21,13 +23,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <br>更新日志：
  * <br>4.1.3: 重构数据，不再使用 {@code TaskFuture} 形式来获取数据，而是直接返回数据对象。创建对象会在第一次设置值时真正创建。
+ * <br>2026/11/21：批读直接使用查询到的实体，与单项读取共享缓存对象。
  * @see org.zexnocs.teanekocore.database.itemdata.data.ItemDataDTO 一个实现了 IItemDataDTO 接口的物品数据传输对象类
  * @see IItemDataDTO
  * @see IItemMetadata
  * @author zExNocs
  * @date 2026/02/16
  * @since 4.0.0
- * @version 4.1.3
+ * @version 4.9.1-l
  */
 @Service
 public class ItemDataService implements IItemDataService {
@@ -57,22 +60,27 @@ public class ItemDataService implements IItemDataService {
     @Override
     @NonNull
     public <T extends IItemMetadata> IItemDataDTO<? extends T> get(String namespace, UUID ownerId, String type, Class<T> clazz) {
-        // 先从已有的缓存获取
         var cache = iItemDataCacheService.getCache(namespace, ownerId, type);
-        if(cache != null) {
-            return (IItemDataDTO<? extends T>) cache;
+        if (cache == null) {
+            var row = itemDataRepository.findByOwnerIdAndNamespaceAndType(ownerId, namespace, type);
+            var candidate = row == null ? iItemDataDtoService.createItemDataDto(namespace, ownerId, type, clazz)
+                    : iItemDataDtoService.createItemDataDto(row, clazz);
+            cache = iItemDataCacheService.publishIfAbsent(candidate);
         }
-        // 缓存没有，则尝试从数据库中获取并写入缓存
-        var itemDataOptional = itemDataRepository.findByOwnerIdAndNamespaceAndType(ownerId, namespace, type);
-        if(itemDataOptional != null) {
-            var dto = iItemDataDtoService.createItemDataDto(itemDataOptional, clazz);
-            iItemDataCacheService.putCache(dto);
-            return dto;
+        var declared = cache.getMetadataClass();
+        if (declared != null && !clazz.isAssignableFrom(declared)) {
+            throw new InvalidMetadataTypeException("物品 " + type + " 的元数据类型 " + declared.getName()
+                    + " 与请求类型 " + clazz.getName() + " 不兼容。");
         }
-        // 否则创建一个新的 DTO 并写入缓存（但不创建数据库对象，直到设置值时才创建）
-        var dto = iItemDataDtoService.createItemDataDto(namespace, ownerId, type, clazz);
-        iItemDataCacheService.putCache(dto);
-        return dto;
+        return (IItemDataDTO<? extends T>) cache;
+    }
+
+    private IItemDataDTO<?> fromBatch(ItemDataObject row) {
+        var cached = iItemDataCacheService.getCache(row.getNamespace(), row.getOwnerId(), row.getType());
+        if (cached != null) {
+            return cached;
+        }
+        return iItemDataCacheService.publishIfAbsent(iItemDataDtoService.createItemDataDto(row, IItemMetadata.class));
     }
 
     /**
@@ -102,9 +110,7 @@ public class ItemDataService implements IItemDataService {
         var result = new ConcurrentHashMap<String, IItemDataDTO<? extends IItemMetadata>>();
         for(var object: itemDataObjects) {
             caches.add(object.getType());
-            // 从缓存或者数据库中获取 DTO
-            var dto = get(namespace, ownerId, object.getType());
-            result.put(object.getType(), dto);
+            result.put(object.getType(), fromBatch(object));
         }
         // 放入缓存
         iItemDataCacheService.putTypes(namespace, ownerId, caches);
@@ -124,8 +130,7 @@ public class ItemDataService implements IItemDataService {
         var itemDataObjects = itemDataRepository.findAllByNamespaceAndType(namespace, type);
         var result = new ConcurrentHashMap<UUID, IItemDataDTO<? extends IItemMetadata>>();
         for(var object: itemDataObjects) {
-            var dto = get(namespace, object.getOwnerId(), type);
-            result.put(object.getOwnerId(), dto);
+            result.put(object.getOwnerId(), fromBatch(object));
         }
         return result;
     }

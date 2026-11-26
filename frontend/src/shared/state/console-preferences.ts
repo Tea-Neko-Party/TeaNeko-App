@@ -35,10 +35,10 @@ function createPreferences() {
   media.addEventListener('change', updateSystem)
   onScopeDispose(() => media.removeEventListener('change', updateSystem))
 
-  const dark = computed(() => theme.value === 'dark' || theme.value === 'system' && systemDark.value)
+  const dark = computed(() => colors.value ? luminance(colors.value.background) < 0.179 : theme.value === 'dark' || theme.value === 'system' && systemDark.value)
   watchEffect(() => {
     document.documentElement.classList.toggle('dark', dark.value)
-    document.documentElement.style.colorScheme = (colors.value ? luminance(colors.value.background) < 0.179 : dark.value) ? 'dark' : 'light'
+    document.documentElement.style.colorScheme = dark.value ? 'dark' : 'light'
     const variables = colors.value ? colorVariables(colors.value) : {}
     for (const key of customColorKeys) {
       const value = variables[key]
@@ -52,9 +52,9 @@ function createPreferences() {
     write('mode', value ? 'advanced' : 'simple')
   }
 
-  function cycleTheme() {
-    theme.value = theme.value === 'system' ? 'light' : theme.value === 'light' ? 'dark' : 'system'
-    write('theme', theme.value)
+  function setTheme(value: Theme) {
+    theme.value = value
+    write('theme', value)
   }
 
   function toggleSidebar() {
@@ -67,7 +67,7 @@ function createPreferences() {
     write('colors', value ? JSON.stringify(value) : '')
   }
 
-  return {advanced, theme, dark, collapsed, colors, setColors, setAdvanced, cycleTheme, toggleSidebar}
+  return {advanced, theme, dark, collapsed, colors, setColors, setAdvanced, setTheme, toggleSidebar}
 }
 
 const key: InjectionKey<ReturnType<typeof createPreferences>> = Symbol('控制台界面偏好')

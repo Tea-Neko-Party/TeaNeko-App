@@ -5,33 +5,39 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.database.configdata.exception.ConfigManagerNotFoundException;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
  * 配置管理器扫描器。
+ * <br>2026/11/21：仅在重扫成功后发布完整目录。
  *
  * @see ConfigManager
  * @author zExNocs
  * @date 2026/02/16
  * @since 4.0.0
+ * @version 4.9.1-l
  */
 @Service
-public class ConfigManagerScanner extends AbstractScanner {
+public class ConfigManagerScanner extends SnapshotScanner<ConfigManagerScanner.Directory> {
     /// logger
     private final ILogger logger;
 
-    /// 规则名称 -> 配置管理器注解
-    private final Map<String, ConfigManager> configManagerMap = new ConcurrentHashMap<>();
-
-    /// 命名空间 -> 配置管理器注解列表
-    private final Map<String, Set<ConfigManager>> namespaceToConfigManagerList = new ConcurrentHashMap<>();
+    /**
+     * 同一次扫描生成的名称索引及命名空间分组。
+     *
+     * @author zExNocs
+     * @date 2026/11/21
+     * @since 4.9.1-l
+     * @version 4.9.1-l
+     */
+    record Directory(Map<String, ConfigManager> names, Map<String, Set<ConfigManager>> namespaces) {}
 
     /// 包扫描服务
     private final IBeanScanner iBeanScanner;
@@ -46,8 +52,9 @@ public class ConfigManagerScanner extends AbstractScanner {
      * 扫描所有带有 ConfigManager 注解的类。
      */
     @Override
-    protected synchronized void _scan() {
-        // 遍历所有注册的包下的 ConfigManager 类，将其添加到 eventMap 中
+    protected Directory scanSnapshot() {
+        var names = new HashMap<String, ConfigManager>();
+        var namespaces = new HashMap<String, Set<ConfigManager>>();
         var beanPairs = iBeanScanner.getBeansWithAnnotation(ConfigManager.class);
         for (var beanPair : beanPairs.values()) {
             var managerAnnotation = beanPair.first();
@@ -64,37 +71,21 @@ public class ConfigManagerScanner extends AbstractScanner {
                         "扫描配置管理器失败，类 " + clazz.getName() + " 的 ConfigManager 注解的 value 为空。");
                 continue;
             }
-            // 将类添加到 eventMap 中
-            if(configManagerMap.containsKey(name)) {
-                logger.errorWithReport("ConfigManagerScanner",
-                        """
-                        扫描配置管理器失败：规则名称 "%s" 冲突：
-                        类1：%s
-                        类2：%s""".formatted(name, configManagerMap.get(name).getClass().getName(), clazz.getName()));
-                continue;
+            if (names.putIfAbsent(name, managerAnnotation) != null) {
+                throw new IllegalStateException("配置管理器规则名称重复：" + name);
             }
-            configManagerMap.put(name, managerAnnotation);
-            for(var namespace: managerAnnotation.namespaces()) {
+            for (var namespace : managerAnnotation.namespaces()) {
                 if(namespace == null || namespace.isBlank()) {
                     logger.errorWithReport("ConfigManagerScanner",
                             "扫描配置管理器失败，类 " + clazz.getName() + " 的 ConfigManager 注解的 namespaces 为空。");
                     continue;
                 }
-                namespaceToConfigManagerList
-                        .computeIfAbsent(namespace, k -> new CopyOnWriteArraySet<>())
+                namespaces.computeIfAbsent(namespace, k -> new HashSet<>())
                         .add(managerAnnotation);
             }
         }
-    }
-
-    /**
-     * 清理原始数据的方法。
-     *
-     */
-    @Override
-    protected void _clear() {
-        configManagerMap.clear();
-        namespaceToConfigManagerList.clear();
+        namespaces.replaceAll((key, values) -> Set.copyOf(values));
+        return new Directory(Map.copyOf(names), Map.copyOf(namespaces));
     }
 
     /**
@@ -107,7 +98,7 @@ public class ConfigManagerScanner extends AbstractScanner {
         if(name == null || name.isBlank()) {
             throw new ConfigManagerNotFoundException("配置管理器名称不能为空或空字符串。");
         }
-        var value = configManagerMap.get(name);
+        var value = snapshot().names().get(name);
         if (value == null) {
             throw new ConfigManagerNotFoundException("未找到配置管理器：" + name);
         }
@@ -122,7 +113,7 @@ public class ConfigManagerScanner extends AbstractScanner {
         if (namespace == null || namespace.isBlank()) {
             throw new IllegalArgumentException("命名空间不能为空或空字符串。");
         }
-        return namespaceToConfigManagerList.getOrDefault(namespace, Set.of());
+        return snapshot().namespaces().getOrDefault(namespace, Set.of());
     }
 
     /**
@@ -131,6 +122,6 @@ public class ConfigManagerScanner extends AbstractScanner {
      */
     @NonNull
     public Collection<String> getKeySet() {
-        return configManagerMap.keySet();
+        return snapshot().names().keySet();
     }
 }

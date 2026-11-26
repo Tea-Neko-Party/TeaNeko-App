@@ -1,69 +1,50 @@
 package org.zexnocs.teanekoclient.onebot.state.manager;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.zexnocs.teanekoclient.onebot.state.OnebotState;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.IOnebotStateManager;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.OnebotStateManager;
-import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.EnumMap;
 
 /**
  * onebot state manager 扫描器。
  * <br>扫描所有实现了接口 {@link IOnebotStateManager}
  * 并加上注解 {@link OnebotStateManager}
  * 的 bean
+ * <br>2026/11/21：仅在重扫成功后发布完整目录。
  *
  * @author zExNocs
  * @date 2026/03/15
  * @since 4.3.3
+ * @version 4.9.1-l
  */
 @Component
 @RequiredArgsConstructor
-public class OnebotStateManagerScanner extends AbstractScanner {
+public class OnebotStateManagerScanner extends SnapshotScanner<Map<OnebotState, IOnebotStateManager>> {
 
-    /// state → manager 映射
-    private final Map<OnebotState, IOnebotStateManager> map = new ConcurrentHashMap<>();
-
-    /// bean scanner
     private final IBeanScanner iBeanScanner;
-    private final ILogger iLogger;
 
-    /**
-     * 清理原始数据的方法。
-     *
-     */
     @Override
-    protected void _clear() {
-        map.clear();
-    }
-
-    /**
-     * 扫描方法。
-     *
-     */
-    @Override
-    protected void _scan() {
+    protected Map<OnebotState, IOnebotStateManager> scanSnapshot() {
+        var result = new EnumMap<OnebotState, IOnebotStateManager>(OnebotState.class);
         var pairs = iBeanScanner.getBeansWithAnnotationAndInterface(OnebotStateManager.class, IOnebotStateManager.class);
-        for(var pair : pairs.values()){
-            var states = pair.first().value();
+        for (var pair : pairs.values()) {
             var bean = pair.second();
-            for(var state : states) {
-                if(map.putIfAbsent(state, bean) != null) {
-                    iLogger.warn(this.getClass().getSimpleName(), """
-                                    有多个状态管理器处理了同一个状态：
-                                    1. %s
-                                    2. %s
-                                    只启用了第 1 个管理器。""".formatted(
-                                            map.get(state).getClass().getName(),
-                                            bean.getClass().getName()));
+            for (var state : pair.first().value()) {
+                var previous = result.putIfAbsent(state, bean);
+                if (previous != null) {
+                    throw new IllegalStateException("OneBot 状态 %s 的管理器冲突：%s 和 %s。".formatted(
+                            state, previous.getClass().getName(), bean.getClass().getName()));
                 }
             }
         }
+        return Map.copyOf(result);
     }
 
     /**
@@ -71,7 +52,7 @@ public class OnebotStateManagerScanner extends AbstractScanner {
      *
      * @param state 状态
      */
-    public IOnebotStateManager get(OnebotState state) {
-        return map.get(state);
+    public @Nullable IOnebotStateManager get(OnebotState state) {
+        return snapshot().get(state);
     }
 }

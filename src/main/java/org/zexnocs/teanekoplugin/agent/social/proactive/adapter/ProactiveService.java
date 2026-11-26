@@ -96,6 +96,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <br>2026/11/08：当前消息按真实身份与历史去重，历史按时间排序并保留作者。
  * <br>2026/11/10：候选总时限改为组件参数，失败摘要报告请求、最后阶段和实际耗时。
+ * <br>2026/11/21：区分无资料弃言并记录请求编号。
  *
  * @author zExNocs
  * @date 2026/11/02
@@ -299,8 +300,12 @@ public final class ProactiveService implements AutoCloseable, IPluginLifecycle {
                                     phase.set("历史资料准备");
                                     return context(context, policy, currentText, occurrence, control);
                                 }).thenCompose(original -> {
-                                    var data = original + (extra.text().isEmpty() ? "" : "\n" + extra.text());
-                                    if (data.isEmpty()) { return CompletableFuture.completedFuture(Delivery.ABSTAINED); }
+                                    var extraText = extra.text();
+                                    var data = original + (extraText.isEmpty() ? "" : "\n" + extraText);
+                                    if (data.isEmpty()) {
+                                        logger.debug("Agent 自主发言", "未取得当前消息、可读历史或扩展资料，本次弃言。请求=" + id);
+                                        return CompletableFuture.completedFuture(Delivery.ABSTAINED);
+                                    }
                                     guard.run(); var definition = instance();
                                     // 2026/11/06：继续经过原 Agent 管道，只增加类型化合同。
                                     var request = new AgentRunRequest(id, actor, AgentActivity.PROACTIVE, List.of(

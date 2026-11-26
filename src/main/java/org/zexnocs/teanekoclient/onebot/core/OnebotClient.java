@@ -13,6 +13,7 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 import org.zexnocs.teanekoapp.client.AbstractWebsocketClient;
 import org.zexnocs.teanekoapp.client.api.IClient;
 import org.zexnocs.teanekoapp.response.ResponseEvent;
+import org.zexnocs.teanekoapp.response.interfaces.IResponseService;
 import org.zexnocs.teanekoclient.onebot.data.response.OnebotRawResponseData;
 import org.zexnocs.teanekoclient.onebot.event.OnebotEventShareComponent;
 import org.zexnocs.teanekoclient.onebot.event.PostReceiveEvent;
@@ -38,11 +39,12 @@ import java.util.concurrent.Semaphore;
  * <br>2026/11/03：指令台发送锁定原唯一连接，实际写入前重新校验，不回退广播。
  * <br>2026/11/06：诊断仅记录安全标识、帧长度与异常定位，不复制消息正文。
  * <br>2026/11/07：分别限制消息、API 回执和出站写入的实际在途工作。
+ * <br>2026/11/21：匹配已交付请求的回执在原任务名额内分发。
  *
  * @author zExNocs
  * @date 2026/02/28
  * @since 4.0.12
- * @version 4.8.7-l
+ * @version 4.9.1-l
  */
 @Component
 public class OnebotClient extends AbstractWebsocketClient implements IClient, SmartLifecycle, DisposableBean {
@@ -124,6 +126,7 @@ public class OnebotClient extends AbstractWebsocketClient implements IClient, Sm
 
     /// 共享数据组件
     private final OnebotEventShareComponent onebotEventShareComponent;
+    private final IResponseService responseService;
 
     @Setter
     private volatile boolean canAcceptConnections = true;
@@ -150,14 +153,17 @@ public class OnebotClient extends AbstractWebsocketClient implements IClient, Sm
      * @param logger 原日志服务
      * @param eventService 原事件服务
      * @param onebotEventShareComponent 原消息解析资源
+     * @param responseService 已发请求的回执登记与分发
      */
     @Autowired
     public OnebotClient(ILogger logger,
                         IEventService eventService,
-                        OnebotEventShareComponent onebotEventShareComponent) {
+                        OnebotEventShareComponent onebotEventShareComponent,
+                        IResponseService responseService) {
         super(eventService);
         this.logger = logger;
         this.onebotEventShareComponent = onebotEventShareComponent;
+        this.responseService = responseService;
     }
 
     /**
@@ -220,6 +226,9 @@ public class OnebotClient extends AbstractWebsocketClient implements IClient, Sm
                     return CompletableFuture.<Void>completedStage(null);
                 }
                 var event = handle(payload);
+                if (event instanceof ResponseEvent receipt) {
+                    return responseService.receive(this, receipt, eventService);
+                }
                 return event == null ? CompletableFuture.<Void>completedStage(null)
                     : eventService.pushEventWithCompletion(event);
             }, sendExecutor).thenCompose(stage -> stage).whenComplete((ignored, failure) -> {

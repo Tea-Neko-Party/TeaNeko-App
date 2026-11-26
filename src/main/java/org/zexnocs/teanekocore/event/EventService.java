@@ -8,12 +8,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.actuator.task.EmptyTaskResult;
+import org.zexnocs.teanekocore.actuator.task.TaskConfig;
+import org.zexnocs.teanekocore.actuator.task.TaskExecution.Receipt;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskResult;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.event.core.EventHandlerScanner;
 import org.zexnocs.teanekocore.event.interfaces.IEvent;
 import org.zexnocs.teanekocore.event.interfaces.IEventService;
+import org.zexnocs.teanekocore.framework.function.IMethodCallable;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 
@@ -31,11 +34,12 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * <br>2026/11/02：按插件归属过滤监听器，决策事件拒绝异步监听并复核调用版本。
  * <br>2026/11/07：完整事件入口跟踪通知、异步监听和各级业务的实际完成。
  * <br>2026/11/07：所有通知结束后统一封闭业务登记，插件调用占用保持到真实业务终态。
+ * <br>2026/11/21：已认领回执及其直接异步监听复用原任务名额。
  *
  * @author zExNocs
  * @date 2026/02/17
  * @since 4.0.8
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public class EventService implements IEventService {
@@ -129,7 +133,7 @@ public class EventService implements IEventService {
             "事件{" + event.getClass().getName() + "}的处理",
             eventProcessNamespace,
             () -> {
-                _processEvent(event, null);
+                _processEvent(event, null, null);
                 return EmptyTaskResult.INSTANCE;
             },
             EmptyTaskResult.getResultType());
@@ -142,14 +146,23 @@ public class EventService implements IEventService {
      */
     @Override
     public CompletionStage<Void> pushEventWithCompletion(@NonNull IEvent<?> event) {
+        return dispatch(event, null);
+    }
+
+    @Override
+    public CompletionStage<Void> pushReceiptEvent(@NonNull IEvent<?> event, Receipt receipt) {
+        return dispatch(event, receipt);
+    }
+
+    private CompletionStage<Void> dispatch(IEvent<?> event, @Nullable Receipt receipt) {
         var work = new ArrayList<CompletionStage<?>>();
         // 2026/11/07：与普通通知共用静态声明，不因完整等待入口而重复解析事件注解。
         String namespace = Optional.ofNullable(eventHandlerScanner.namespace(event.getClass()))
             .filter(value -> !value.isEmpty()).orElse(EVENT_PROCESS_DEFAULT_NAMESPACE);
-        var notification = iTaskService.subscribeWithFuture("完整事件处理", namespace, () -> {
-            _processEvent(event, work);
+        var notification = submitNotification(receipt, true, "完整事件处理", namespace, () -> {
+            _processEvent(event, work, receipt);
             return EmptyTaskResult.INSTANCE;
-        }, Void.class);
+        });
         return notification.physicalCompletion().thenCompose(ignored -> {
             work.add(notification.asStage());
             return CompletableFuture.allOf(work.stream().map(CompletionStage::toCompletableFuture)
@@ -163,9 +176,10 @@ public class EventService implements IEventService {
      *
      * @param event 事件
      * @param work 可选完整完成阶段收集器，普通通知入口为空
+     * @param receipt 首个事件已认领的任务名额，普通事件为空
      * @throws RuntimeException 当监听、决策异步约束或生命周期回调失败时
      */
-    private void _processEvent(IEvent<?> event, @Nullable List<CompletionStage<?>> work) throws RuntimeException {
+    private void _processEvent(IEvent<?> event, @Nullable List<CompletionStage<?>> work, @Nullable Receipt receipt) {
         int iteration = 0;
         while (event != null) {
             var currentEvent = event;
@@ -216,7 +230,7 @@ public class EventService implements IEventService {
                             if (event instanceof org.zexnocs.teanekocore.plugin.IPluginScopedEvent scoped && !scoped.allowsAsyncListeners()) {
                                 throw new IllegalArgumentException("可修改决策事件不允许异步监听器。");
                             }
-                            var listener = _asyncProcessListener(TAG, event, patch, calls);
+                            var listener = _asyncProcessListener(TAG, event, patch, calls, receipt);
                             notifications.add(listener.physicalCompletion().thenCompose(ignored -> listener.asStage()));
                         } else {
                             // 如果不异步执行，则在当前线程中运行
@@ -250,6 +264,7 @@ public class EventService implements IEventService {
 
                 // 同一线程处理下一个事件
                 event = event._getNextEvent();
+                receipt = null;
             } finally {
                 var completion = finishEvent(currentEvent, notifications, calls);
                 if (work != null) {
@@ -294,12 +309,14 @@ public class EventService implements IEventService {
      * @param event 事件
      * @param patch 监听器补丁
      * @param calls 本事件的实际插件调用占用
+     * @param receipt 当前事件的回执名额，普通通知为空
      * @return 原任务执行器管理的监听通知结果
      */
     private TaskFuture<ITaskResult<Void>> _asyncProcessListener(String TAG,
                                                                 IEvent<?> event,
                                                                 EventHandlerScanner.EventHandlerPatch<?> patch,
-                                                                Queue<PluginRegistry.Call> calls) {
+                                                                Queue<PluginRegistry.Call> calls,
+                                                                @Nullable Receipt receipt) {
         var annotation = patch.getAnnotation();
         var listener = patch.getTarget();
         // 获取命名空间，如果没有则使用默认命名空间
@@ -307,7 +324,7 @@ public class EventService implements IEventService {
             .filter(s -> !s.isEmpty())
             .orElse(EVENT_LISTENER_DEFAULT_NAMESPACE);
         // 注册
-        var result = iTaskService.subscribeWithFuture("""
+        var result = submitNotification(receipt, false, """
                 %s_监听器{%s}_{%s}的异步处理"""
                 .formatted(TAG, listener.getClass().getName(), patch.getMethod().getName()),
             taskChainNamespace,
@@ -315,8 +332,43 @@ public class EventService implements IEventService {
                 // 2026/11/02：排队期间禁用的插件不再执行。
                 invokeListener(event, patch, calls);
                 return EmptyTaskResult.INSTANCE;
-            }, EmptyTaskResult.getResultType());
+            });
         result.finish();
         return result;
+    }
+
+    private TaskFuture<ITaskResult<Void>> submitNotification(@Nullable Receipt receipt, boolean root,
+            String name, String namespace, IMethodCallable<ITaskResult<Void>> callable) {
+        if (receipt == null) {
+            return iTaskService.subscribeWithFuture(name, namespace, callable, Void.class);
+        }
+        var config = TaskConfig.<Void>builder().name(name).taskStageNamespace(namespace).callable(callable).build();
+        return iTaskService.subscribeNotification(receipt, new ReceiptNotification(config, root));
+    }
+
+    /**
+     * 仅由事件分发器创建的回执通知，任务宿主据此区分首次分发和直接异步监听。
+     *
+     * @author zExNocs
+     * @date 2026/11/21
+     * @since 4.9.1-l
+     * @version 4.9.1-l
+     */
+    public static final class ReceiptNotification {
+        private final TaskConfig<Void> config;
+        private final boolean root;
+
+        private ReceiptNotification(TaskConfig<Void> config, boolean root) {
+            this.config = config;
+            this.root = root;
+        }
+
+        public TaskConfig<Void> config() {
+            return config;
+        }
+
+        public boolean root() {
+            return root;
+        }
     }
 }

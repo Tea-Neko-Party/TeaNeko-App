@@ -18,13 +18,11 @@ import org.zexnocs.teanekocore.actuator.task.TaskResult;
 import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskResult;
 import org.zexnocs.teanekocore.command.CommandData;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.plugin.IPluginModule;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -117,8 +115,7 @@ class BusinessPluginStopTest {
      * @return 可真实启停和换代的目录
      */
     private static PluginRegistry registry() {
-        IPluginModule module = () -> new PluginDescriptor("onebot.common", "4.9.0-l", 1, Set.of());
-        return new PluginRegistry(List.of(module));
+        return PluginRegistries.enabled(OnebotCommonPlugin.class);
     }
 
     /**

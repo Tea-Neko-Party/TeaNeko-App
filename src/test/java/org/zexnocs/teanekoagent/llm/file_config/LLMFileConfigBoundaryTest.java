@@ -5,11 +5,11 @@ package org.zexnocs.teanekoagent.llm.file_config;
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 import org.junit.jupiter.api.Test;
+import org.zexnocs.teanekoagent.configuration.file_config.AgentMainFileConfig;
 import org.zexnocs.teanekoagent.llm.configuration.FileDefaultModelResolver;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMConfigurationException;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMModelId;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptions;
-import org.zexnocs.teanekoagent.configuration.file_config.AgentMainFileConfig;
 import org.zexnocs.teanekocore.file_config.api.FileConfig;
 import org.zexnocs.teanekocore.file_config.exception.FileConfigDataNotFoundException;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
@@ -166,9 +166,8 @@ class LLMFileConfigBoundaryTest {
      *
      */
     @Test
-    void mainConfigHasOneFileBindingAndOldServiceIsRemoved() {
+    void mainConfigHasOneFileBinding() {
         assertNotNull(AgentMainFileConfig.class.getAnnotation(FileConfig.class));
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("org.zexnocs.teanekoagent_old.file_config.interfaces.IAgentFileConfigService"));
         assertEquals("agent", AgentMainFileConfig.class.getAnnotation(FileConfig.class).path());
         assertEquals("main-config", AgentMainFileConfig.class.getAnnotation(FileConfig.class).value());
     }

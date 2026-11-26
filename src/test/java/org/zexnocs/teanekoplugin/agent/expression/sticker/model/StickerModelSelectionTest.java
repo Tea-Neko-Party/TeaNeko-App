@@ -18,14 +18,13 @@ import org.zexnocs.teanekocore.database.easydata.core.interfaces.IEasyDataDto;
 import org.zexnocs.teanekocore.database.easydata.core.interfaces.IEasyDataTransactionDto;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
 import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,9 +47,7 @@ import static org.mockito.Mockito.when;
  */
 class StickerModelSelectionTest {
     private final ObjectMapper json = new ObjectMapper();
-    private final PluginRegistry plugins = new PluginRegistry(List.of(
-            PluginDeclarationScanner.declaration(ExpressionPlugin.class)::descriptor),
-            List.of(new org.zexnocs.teanekocore.plugin.HostCapability("teaneko.agent", "1", java.util.Set.of())));
+    private final PluginRegistry plugins = PluginRegistries.enabled(ExpressionPlugin.class);
     private final AgentComponentRegistry components = AgentComponentFixtures.directory(plugins);
     private final AgentScopeConfigData config = new AgentScopeConfigData();
     private final StickerModelFileConfig global = new StickerModelFileConfig();

@@ -108,7 +108,7 @@ public class CommandScannerContractTest {
         doReturn(bean.getClass()).when(beans).getBeanClass(bean);
         var logger = mock(ILogger.class);
         var scanner = new CommandScanner(logger, beans);
-        assertThrows(IllegalArgumentException.class, scanner::_scan);
+        assertThrows(IllegalArgumentException.class, scanner::init);
 
         var tasks = new CommandAsyncTest.TaskRunner(logger);
         var executor = new CommandExecutor(tasks.service);

@@ -7,9 +7,6 @@ import org.junit.jupiter.api.Timeout;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionBusyException;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionStoppedException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskExpirationException;
-import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskExecuteService;
-import org.zexnocs.teanekocore.cache.interfaces.ICacheContainer;
-import org.zexnocs.teanekocore.cache.interfaces.ICacheService;
 import org.zexnocs.teanekocore.database.base.DatabaseTaskConfig;
 import org.zexnocs.teanekocore.database.base.interfaces.IDatabaseService;
 import org.zexnocs.teanekocore.framework.function.IVoidCallable;
@@ -19,20 +16,19 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
@@ -46,14 +42,54 @@ import static org.mockito.Mockito.when;
  * 真实任务宿主的准入、排队取消、运行超时、外部迟到及关闭回归。
  *
  * <br>2026/11/07：验证准入、停止、重试及完整事件的收尾合同。
+ * <br>2026/11/21：通过实际缓存时限验证未知外部结果不会自动补发。
+ * <br>2026/11/21：覆盖即时回执与失败重试时两次通知的交接。
  *
  * @author zExNocs
  * @date 2026/11/06
  * @since 4.8.7-l
- * @version 4.8.7-l
+ * @version 4.9.1-l
  */
 @Timeout(10)
 class TaskLifetimeTest {
+    @Test
+    void immediateRetryReceiptWaitsForPreviousNotificationToFinish() throws Exception {
+        try (var fixture = new TaskTestHost(1)) {
+            var key = UUID.randomUUID();
+            var received = new LinkedBlockingQueue<TaskExecution.Receipt>();
+            var finishSending = new CountDownLatch(1);
+            var future = fixture.tasks.subscribeWithFuture(key, TaskConfig.<Void>builder().name("即时重试回执")
+                .maxRetries(1).taskStages(List.of()).callable(() -> {
+                    var attempt = fixture.tasks.currentExternalAttempt(key);
+                    received.add(Objects.requireNonNull(attempt.tryClaim()));
+                    if (!finishSending.await(3, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("等待发送返回超时。");
+                    }
+                    return null;
+                }).build(), Void.class);
+            TaskExecution.Receipt retry;
+            try (var first = Objects.requireNonNull(received.poll(3, TimeUnit.SECONDS))) {
+                try {
+                    assertFalse(first.ready().toCompletableFuture().isDone());
+                } finally {
+                    finishSending.countDown();
+                }
+                first.ready().toCompletableFuture().get(3, TimeUnit.SECONDS);
+                assertFalse(fixture.tasks.complete(key, new TaskResult<>(false, null)));
+                retry = Objects.requireNonNull(received.poll(3, TimeUnit.SECONDS));
+                fixture.submitted.get().getExecutingFuture().get(3, TimeUnit.SECONDS);
+                assertFalse(retry.ready().toCompletableFuture().isDone());
+            }
+            try (retry) {
+                retry.ready().toCompletableFuture().get(3, TimeUnit.SECONDS);
+                assertTrue(fixture.tasks.complete(key, EmptyTaskResult.INSTANCE));
+                assertFalse(future.physicalCompletion().toCompletableFuture().isDone());
+            }
+            future.physicalCompletion().toCompletableFuture().get(3, TimeUnit.SECONDS);
+            assertEquals(0, fixture.tasks.inFlightCount());
+        }
+    }
+
     /**
      * 2026/11/07：执行控制先使事务退出，线程中断必须等代理回滚及资源释放完成后再投递。
      *
@@ -61,7 +97,7 @@ class TaskLifetimeTest {
      */
     @Test
     void cancellationLetsTransactionRollbackBeforeInterruptingWorker() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = new TaskTestHost(1)) {
             var database = mock(IDatabaseService.class);
             var started = new CountDownLatch(1);
             var release = new CountDownLatch(1);
@@ -111,7 +147,7 @@ class TaskLifetimeTest {
      */
     @Test
     void retriesKnownFailuresAndReclaimsRejectedScheduling() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = new TaskTestHost(1)) {
             var attempts = new AtomicInteger();
             var future = fixture.tasks.subscribeWithFuture(TaskConfig.<Void>builder().name("明确失败重试")
                 .taskStages(List.of()).maxRetries(1).retryInterval(Duration.ZERO).callable(() -> {
@@ -140,7 +176,7 @@ class TaskLifetimeTest {
      */
     @Test
     void eventCompletionIncludesRegisteredBusinessWork() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = new TaskTestHost(1)) {
             var events = new org.zexnocs.teanekocore.event.EventService(mock(ILogger.class),
                 mock(org.zexnocs.teanekocore.event.core.EventHandlerScanner.class), fixture.tasks);
             org.zexnocs.teanekocore.event.interfaces.IEvent<?> event = mock();
@@ -161,7 +197,7 @@ class TaskLifetimeTest {
      */
     @Test
     void runningTimeoutKeepsCapacityUntilPhysicalExit() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = new TaskTestHost(1)) {
             var started = new CountDownLatch(1);
             var release = new CountDownLatch(1);
             var attempts = new AtomicInteger();
@@ -209,7 +245,7 @@ class TaskLifetimeTest {
      */
     @Test
     void queuedAndExternalWorkHaveDifferentCompletionRules() throws Exception {
-        try (var fixture = new Fixture()) {
+        try (var fixture = new TaskTestHost(1)) {
             var invoked = new AtomicInteger();
             var key = UUID.randomUUID();
             var queued = fixture.tasks.subscribeWithFuture(key, TaskConfig.<Void>builder().name("排队测试")
@@ -223,10 +259,20 @@ class TaskLifetimeTest {
             assertEquals(0, invoked.get());
 
             var externalKey = UUID.randomUUID();
+            var sent = new CompletableFuture<Void>();
             var external = fixture.tasks.subscribeWithFuture(externalKey, TaskConfig.<Void>builder().name("外部回执")
-                .taskStages(List.of()).callable(() -> null).build(), Void.class);
-            fixture.submitted.get().getExecutingFuture().get(3, TimeUnit.SECONDS);
-            fixture.tasks.forceCompleteExceptionally(externalKey, new TaskExpirationException("测试结果未知"));
+                .taskStages(List.of()).expirationDuration(Duration.ofSeconds(1)).maxRetries(3).callable(() -> {
+                    invoked.incrementAndGet();
+                    sent.complete(null);
+                    return null;
+                }).build(), Void.class);
+            sent.get(3, TimeUnit.SECONDS);
+            fixture.workers.submit(() -> {}).get(3, TimeUnit.SECONDS);
+            fixture.cache.get().autoClean(Instant.now().plusSeconds(2));
+            var failure = assertThrows(ExecutionException.class,
+                () -> external.asStage().toCompletableFuture().get(3, TimeUnit.SECONDS));
+            assertInstanceOf(TaskExpirationException.class, failure.getCause());
+            assertEquals(1, invoked.get());
             assertEquals(1, fixture.tasks.inFlightCount());
             assertFalse(external.physicalCompletion().toCompletableFuture().isDone());
             assertFalse(fixture.tasks.complete(externalKey, EmptyTaskResult.INSTANCE));
@@ -235,58 +281,6 @@ class TaskLifetimeTest {
             fixture.tasks.close();
             assertThrows(ExecutionBusyException.class, () -> fixture.tasks.subscribeWithFuture(
                 TaskConfig.<Void>builder().name("关闭后").callable(() -> EmptyTaskResult.INSTANCE).build(), Void.class));
-        }
-    }
-
-    /**
-     * 复用正式执行与重试服务，只替换缓存定时触发以避免等待墙钟。
-     *
-     * @author zExNocs
-     * @date 2026/11/06
-     * @since 4.8.7-l
-     * @version 4.8.7-l
-     */
-    private static final class Fixture implements AutoCloseable {
-        final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
-        final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-        final AtomicReference<ICacheContainer> cache = new AtomicReference<>();
-        final AtomicReference<org.zexnocs.teanekocore.actuator.task.interfaces.ITask<?>> submitted = new AtomicReference<>();
-        final TaskService tasks;
-
-        /**
-         * 构造隔离宿主，容量为一以观察真实占用。
-         */
-        Fixture() {
-            var caches = mock(ICacheService.class);
-            doAnswer(call -> {
-                cache.set(call.getArgument(0));
-                return null;
-            }).when(caches).addCache(any());
-            var executor = mock(ITaskExecuteService.class);
-            var logger = mock(ILogger.class);
-            tasks = new TaskService(caches, logger, executor, new TaskRetryService(executor));
-            tasks.setMaxInFlight(1);
-            var actual = new TaskExecuteService(workers, logger, mock(TaskStageScanner.class), tasks, scheduler);
-            doAnswer(call -> {
-                submitted.set(call.getArgument(0));
-                actual.__executeTask(call.getArgument(0));
-                return null;
-            }).when(executor).__executeTask(any());
-            doAnswer(call -> {
-                actual.__executeTaskRetry(call.getArgument(0));
-                return null;
-            })
-                .when(executor).__executeTaskRetry(any());
-        }
-
-        /**
-         * 停止宿主后释放测试拥有的线程。
-         */
-        @Override
-        public void close() {
-            tasks.close();
-            scheduler.shutdownNow();
-            workers.close();
         }
     }
 }

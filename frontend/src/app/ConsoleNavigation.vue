@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 2026/11/07：按功能目录引用共享能力与页面契约。
-import {computed} from 'vue'
+import {computed, ref, watch} from 'vue'
 import ConsoleIcon from '../shared/components/ConsoleIcon.vue'
 import type {ConsolePageKey} from './pages/page-registry'
 import {consolePages} from './pages/page-registry'
@@ -14,6 +14,10 @@ const visible = computed(() => consolePages.value.filter(page => !page.visible |
 const groups = computed(() => [...new Set(visible.value.map(page => page.group))]
   .filter(group => group !== 'footer')
   .map(name => ({name, pages: visible.value.filter(page => page.group === name)})))
+const referencesOpen = ref(false)
+watch(() => props.page, key => {
+  if (visible.value.some(item => item.key === key && item.group === 'API 文档')) referencesOpen.value = true
+}, {immediate: true})
 const footer = computed(() => visible.value.filter(page => page.group === 'footer'))
 </script>
 
@@ -25,8 +29,9 @@ const footer = computed(() => visible.value.filter(page => page.group === 'foote
         <button v-if="group.name === '插件配置'" :aria-expanded="pluginMenuOpen" :aria-controls="submenuId"
           :class="{active: pluginMenuOpen || page.startsWith('plugin:')}" :disabled="disabled"
           title="插件配置" aria-label="插件配置" @click="emit('togglePlugins')"><ConsoleIcon name="components" /><span v-if="!collapsed">插件配置</span></button>
+        <button v-else-if="group.name === 'API 文档' && !collapsed" class="nav-reference-toggle" :aria-expanded="referencesOpen" @click="referencesOpen = !referencesOpen">开发参考 <span aria-hidden="true">{{ referencesOpen ? '−' : '+' }}</span></button>
         <p v-else-if="!collapsed" class="nav-group-title">{{ group.name }}</p>
-        <div v-if="group.name !== '插件配置'">
+        <div v-if="group.name !== '插件配置'" v-show="group.name !== 'API 文档' || collapsed || referencesOpen">
         <template v-for="item in group.pages" :key="item.key">
           <button :class="{active: page === item.key}" :disabled="disabled"
             :aria-current="page === item.key ? 'page' : undefined" :aria-label="item.title"

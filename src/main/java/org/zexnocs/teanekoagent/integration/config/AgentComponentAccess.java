@@ -13,11 +13,12 @@ import java.util.Optional;
 /**
  * 通过权威聊天配置及已发布组件目录读取当前有效参数，不发现扩展或保存查询结果。
  * <br>2026/11/07：为插件共享通用配置资格，具体业务开关由所属插件解释。
+ * <br>2026/11/21：从完整配置直接读取校验后的有效装配。
  *
  * @author zExNocs
  * @date 2026/11/07
  * @since 4.9.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public final class AgentComponentAccess {
@@ -72,7 +73,7 @@ public final class AgentComponentAccess {
         if (!config.toPolicy().enabled() || !registry.componentEnabled(component)) {
             return Optional.empty();
         }
-        var assembly = registry.effective(registry.normalizeConfiguration(mapper.writeValueAsString(config)));
+        var assembly = registry.effectiveConfiguration(mapper.writeValueAsString(config));
         if (!assembly.parameters().containsKey(component)) {
             return Optional.empty();
         }

@@ -8,9 +8,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockito.Mockito;
 import org.zexnocs.teanekoagent.component.AgentComponents;
+import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolContext;
 import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptionsSnapshot;
 import org.zexnocs.teanekoagent.llm.framework.tool.LLMToolCall;
 import org.zexnocs.teanekoagent.llm.framework.tool.ToolInvocationContext;
+import org.zexnocs.teanekoagent.runtime.AgentActivity;
+import org.zexnocs.teanekoagent.runtime.AgentActorContext;
+import org.zexnocs.teanekoagent.runtime.AgentDefinition;
+import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
+import org.zexnocs.teanekoagent.runtime.AgentScope;
+import org.zexnocs.teanekoagent.runtime.AgentUserText;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
+import org.zexnocs.teanekocore.database.easydata.core.EasyDataLock;
+import org.zexnocs.teanekocore.framework.composition.ComponentPatch;
+import org.zexnocs.teanekocore.framework.composition.Entity;
+import org.zexnocs.teanekocore.framework.composition.EntityId;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.EasyDataLayeredMemoryStore;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.adapter.EasyDataMemoryLifecycle;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.history.HistoryContext;
@@ -23,18 +35,6 @@ import org.zexnocs.teanekoplugin.agent.social.social.SocialAccess;
 import org.zexnocs.teanekoplugin.agent.social.social.SocialState;
 import org.zexnocs.teanekoplugin.agent.social.social.SocialStateService;
 import org.zexnocs.teanekoplugin.agent.social.social.adapter.EasyDataSocialStateStore;
-import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolContext;
-import org.zexnocs.teanekoagent.runtime.AgentActivity;
-import org.zexnocs.teanekoagent.runtime.AgentActorContext;
-import org.zexnocs.teanekoagent.runtime.AgentDefinition;
-import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
-import org.zexnocs.teanekoagent.runtime.AgentScope;
-import org.zexnocs.teanekoagent.runtime.AgentUserText;
-import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
-import org.zexnocs.teanekocore.database.easydata.core.EasyDataLock;
-import org.zexnocs.teanekocore.framework.composition.ComponentPatch;
-import org.zexnocs.teanekocore.framework.composition.Entity;
-import org.zexnocs.teanekocore.framework.composition.EntityId;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -214,6 +214,20 @@ class SocialMemoryIntegrationTest {
             assertEquals(32, store.read(group, alice, 30).toCompletableFuture().join().affinity());
             assertTrue(service.appraise(SocialStateService.Kind.AFFECTION,
                     "不是用户说的内容", next).toCompletableFuture().join().contains("没有本轮有效"));
+
+            Mockito.when(access.settings(group.scope(), "affinity")).thenReturn(Optional.empty());
+            var moodOnly = service.appraise(SocialStateService.Kind.AFFECTION,
+                    "非常喜欢和你聊项目", next).toCompletableFuture().join();
+            assertTrue(moodOnly.contains("心情="));
+            assertFalse(moodOnly.contains("亲近度="));
+
+            Mockito.when(access.settings(group.scope(), "affinity")).thenReturn(Optional.of(db.mapper.createObjectNode()));
+            Mockito.when(access.settings(group.scope(), "mood")).thenReturn(Optional.empty());
+            var affinityOnly = service.appraise(SocialStateService.Kind.AFFECTION,
+                    "非常喜欢和你聊项目", next).toCompletableFuture().join();
+            assertTrue(affinityOnly.contains("亲近度="));
+            assertFalse(affinityOnly.contains("心情="));
+            assertEquals(updated, store.read(group, alice, 30).toCompletableFuture().join());
         }
     }
 

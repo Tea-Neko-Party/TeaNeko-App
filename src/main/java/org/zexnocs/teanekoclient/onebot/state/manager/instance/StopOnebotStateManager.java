@@ -1,27 +1,25 @@
 package org.zexnocs.teanekoclient.onebot.state.manager.instance;
 
-import lombok.RequiredArgsConstructor;
 import org.zexnocs.teanekoclient.onebot.event.sent.OnebotMessageSentEvent;
 import org.zexnocs.teanekoclient.onebot.state.OnebotState;
 import org.zexnocs.teanekoclient.onebot.state.OnebotStateCommand;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.IOnebotStateManager;
 import org.zexnocs.teanekoclient.onebot.state.manager.interfaces.OnebotStateManager;
-import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.command.event.CommandDispatchEvent;
 import org.zexnocs.teanekocore.command.event.CommandExecuteEvent;
 
 /**
  * 停止所有的交互。
+ * <br>2026/11/21：停止模式在请求交付客户端前取消发送。
  *
  * @see OnebotState#STOP
  * @author zExNocs
  * @date 2026/03/15
  * @since 4.3.3
+ * @version 4.9.1-l
  */
 @OnebotStateManager(OnebotState.STOP)
-@RequiredArgsConstructor
 public class StopOnebotStateManager implements IOnebotStateManager {
-    private final ITaskService iTaskService;
 
     /**
      * 处理 command dispatch event
@@ -59,6 +57,6 @@ public class StopOnebotStateManager implements IOnebotStateManager {
     @Override
     public void processMessageSentEvent(OnebotMessageSentEvent<?> event) {
         // 取消
-        event.safeSetCancelled(iTaskService);
+        event.cancelBeforeSend();
     }
 }

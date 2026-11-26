@@ -1,5 +1,10 @@
 package org.zexnocs.teanekoagent.component;
 
+import org.zexnocs.teanekoplugin.agent.automation.AutomationPlugin;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
+import org.zexnocs.teanekoplugin.agent.social.SocialPlugin;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.zexnocs.teanekoagent.component.llm.LLMComponent;
@@ -22,9 +27,7 @@ import org.zexnocs.teanekocore.framework.composition.SystemContext;
 import org.zexnocs.teanekocore.framework.composition.SystemDescriptor;
 import org.zexnocs.teanekocore.framework.composition.SystemResult;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
-import org.zexnocs.teanekocore.plugin.HostCapability;
 import org.zexnocs.teanekocore.plugin.PluginAccess;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
 import org.zexnocs.teanekoplugin.agent.automation.AutomationAssemblyMigration;
@@ -369,11 +372,7 @@ class AgentAssemblyTest {
 
     /** @return 本组测试实际使用的插件注册表。 */
     private static PluginRegistry plugins() {
-        return new PluginRegistry(List.of(
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.automation.AutomationPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.social.SocialPlugin.class)::descriptor),
-                List.of(new HostCapability("teaneko.agent", "1", Set.of())));
+        return PluginRegistries.enabled(AutomationPlugin.class, CognitionPlugin.class, SocialPlugin.class);
     }
 
     /**

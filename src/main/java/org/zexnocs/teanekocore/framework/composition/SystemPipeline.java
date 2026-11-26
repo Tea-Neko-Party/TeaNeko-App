@@ -2,7 +2,16 @@ package org.zexnocs.teanekocore.framework.composition;
 
 import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -90,15 +99,6 @@ public final class SystemPipeline {
         }
         validateWriters(nodes, ordered);
         return new SystemPipeline(ordered);
-    }
-
-    /**
-     * 提供编译后的执行顺序，供装配核对和诊断使用。
-     *
-     * @return 已编译且保持稳定顺序的步骤标识列表
-     */
-    public List<String> systemIds() {
-        return steps.stream().map(step -> step.descriptor().id()).toList();
     }
 
     /**

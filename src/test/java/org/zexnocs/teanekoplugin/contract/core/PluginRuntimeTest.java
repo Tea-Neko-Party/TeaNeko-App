@@ -3,7 +3,6 @@ package org.zexnocs.teanekoplugin.contract.core;
 // 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
 
 // 2026/11/07：插件归属夹具遵循与生产一致的业务包边界。
-import org.zexnocs.teanekocore.plugin.*;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -13,19 +12,36 @@ import org.zexnocs.teanekocore.actuator.task.interfaces.ITaskService;
 import org.zexnocs.teanekocore.command.CommandExecutor;
 import org.zexnocs.teanekocore.framework.function.IMethodCallable;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekocore.plugin.PluginAccess;
+import org.zexnocs.teanekocore.plugin.PluginConfiguration;
+import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
+import org.zexnocs.teanekocore.plugin.PluginDescriptor;
+import org.zexnocs.teanekocore.plugin.PluginOwned;
+import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekocore.plugin.TeaNekoPlugin;
 import org.zexnocs.teanekocore.plugin.management.IManagementAuthority;
 import org.zexnocs.teanekocore.plugin.management.ManagementContext;
 import org.zexnocs.teanekocore.plugin.management.ManagementGateway;
 import org.zexnocs.teanekocore.plugin.management.PluginCatalogResource;
 import org.zexnocs.teanekocore.plugin.operation.OperationPipeline;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * 覆盖目录冲突、依赖换代与异步环绕的真实完成边界。
@@ -40,8 +56,10 @@ import static org.mockito.Mockito.*;
 class PluginRuntimeTest {
     /** 验证完整目录拒绝重名和依赖环，不产生部分可用目录。 */
     @Test void rejectsConflictingCatalogs() {
-        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(List.of(module("a", Set.of()), module("a", Set.of()))));
-        assertThrows(IllegalArgumentException.class, () -> new PluginRegistry(List.of(module("a", Set.of("b")), module("b", Set.of("a")))));
+        assertThrows(IllegalArgumentException.class, () -> PluginRegistries.enabled(List.of(module("a", Set.of()),
+                module("a", Set.of()))));
+        assertThrows(IllegalArgumentException.class, () -> PluginRegistries.enabled(List.of(module("a", Set.of("b")),
+                module("b", Set.of("a")))));
     }
     /** 验证真实 Spring 装配加载启动禁用列表，基础模块仍受保护。 */
     @Test void appliesStartupDisabledList() {
@@ -58,7 +76,9 @@ class PluginRuntimeTest {
     }
     /** 验证无关启停不干扰当前调用，而依赖禁用再启用仍拒绝旧结果。 */
     @Test void rejectsLateResultsAfterDependencyChanges() {
-        var plugins = new PluginRegistry(List.of(module("a", Set.of("b")), module("b", Set.of()), module("c", Set.of())));
+        var plugins = PluginRegistries.enabled(List.of(module("a", Set.of("b")),
+                module("b", Set.of()),
+                module("c", Set.of())));
         var token = plugins.capture("a"); plugins.setEnabled("c", false); plugins.check(token);
         var pending = new CompletableFuture<String>(); var result = plugins.invoke("a", () -> pending).toCompletableFuture();
         plugins.setEnabled("b", false); assertFalse(plugins.isEnabled("a")); plugins.setEnabled("b", true);
@@ -71,7 +91,8 @@ class PluginRuntimeTest {
      */
     @Test
     void drainsTransitiveCallsOnlyAfterPhysicalCompletion() throws Exception {
-        var plugins = new PluginRegistry(List.of(module("a", Set.of("b")), module("b", Set.of()),
+        var plugins = PluginRegistries.enabled(List.of(module("a", Set.of("b")),
+                module("b", Set.of()),
                 module("unrelated", Set.of())));
         var pending = new CompletableFuture<String>();
         var result = plugins.invoke("a", () -> pending);
@@ -91,7 +112,8 @@ class PluginRuntimeTest {
     }
     /** 验证异步环绕完整等待下游与后置结果，顺序固定为嵌套调用栈语义。 */
     @Test void composesFinalResultsInStableOrder() {
-        var plugins = new PluginRegistry(List.of(module("a", Set.of()))); var sequence = new ArrayList<String>();
+        var plugins = PluginRegistries.enabled(List.of(module("a", Set.of())));
+        var sequence = new ArrayList<String>();
         var pending = new CompletableFuture<Integer>();
         var binding = new OperationPipeline.Binding<Integer, Integer>("a", "around", 10, (input, next) -> {
             sequence.add("前置"); return next.execute(input + 1).thenApply(value -> { sequence.add("后置"); return value + 1; });
@@ -116,7 +138,8 @@ class PluginRuntimeTest {
     }
     /** 验证管理接口默认拒绝，安装可信授权后只允许授权范围并执行明确类型请求。 */
     @Test void requiresExplicitManagementAuthority() {
-        var plugins = new PluginRegistry(List.of(module("teaneko.core", Set.of()))); var beans = new DefaultListableBeanFactory();
+        var plugins = PluginRegistries.enabled();
+        var beans = new DefaultListableBeanFactory();
         var gateway = new ManagementGateway(plugins, List.of(new PluginCatalogResource(plugins)), beans.getBeanProvider(IManagementAuthority.class));
         try (var control = ExecutionControl.create()) {
             var context = new ManagementContext("管理员", "全局", UUID.randomUUID(), control);
@@ -135,7 +158,9 @@ class PluginRuntimeTest {
      * @throws NoSuchMethodException 当测试命令缺少公开入口时
      */
     @Test @SuppressWarnings({"unchecked"}) void checksOwnershipUntilCommandCompletion() throws NoSuchMethodException {
-        var plugins = new PluginRegistry(List.of(module("a", Set.of()))); var tasks = mock(ITaskService.class); var logger = mock(ILogger.class);
+        var plugins = PluginRegistries.enabled(List.of(module("a", Set.of())));
+        var tasks = mock(ITaskService.class);
+        var logger = mock(ILogger.class);
         when(tasks.subscribeWithFuture(anyString(), anyString(), any(IMethodCallable.class), any(Class.class))).thenAnswer(call -> {
             try {
                 return TaskFuture.fromStage(logger, "插件命令", CompletableFuture.completedStage(call.<IMethodCallable<?>>getArgument(2).call()));
@@ -182,8 +207,8 @@ class PluginRuntimeTest {
      * @param dependencies 必需依赖
      * @return 目录入口
      */
-    private static IPluginModule module(String id, Set<String> dependencies) {
-        return () -> new PluginDescriptor(id, "1", 1, dependencies);
+    private static PluginDescriptor module(String id, Set<String> dependencies) {
+        return new PluginDescriptor(id, "1", 1, dependencies);
     }
 
     /**

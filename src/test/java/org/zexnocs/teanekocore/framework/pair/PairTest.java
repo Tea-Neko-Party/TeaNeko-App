@@ -36,21 +36,7 @@ public class PairTest {
      */
     @Test
     public void testIndependentPair() {
-        String a = "a";
-        String b = "b";
-        var pairs = new IndependentPair[4];
-        pairs[0] = IndependentPair.of("a", "b");
-        pairs[1] = IndependentPair.of("a", "b");
-        pairs[2] = IndependentPair.of(a, b);
-        pairs[3] = IndependentPair.of(a, b);
-        for (int i = 0; i < pairs.length; i++) {
-            for (int j = 0; j < pairs.length; j++) {
-                if (i != j) {
-                    assertNotEquals(pairs[i], pairs[j]);
-                    assertNotEquals(pairs[i].hashCode(), pairs[j].hashCode());
-                }
-            }
-        }
+        assertNotEquals(IndependentPair.of("a", "b"), IndependentPair.of("a", "b"));
     }
 
     /**

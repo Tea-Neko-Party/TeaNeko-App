@@ -64,10 +64,12 @@ import org.zexnocs.teanekocore.actuator.execution.ExecutionPolicy;
 import org.zexnocs.teanekocore.actuator.task.TaskFuture;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceId;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.namespace.MemoryNamespaceReference;
 import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
+import org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
@@ -202,10 +204,7 @@ class AgentServiceTest {
                     id.equals("expression") ? "agent.expression" : "agent.cognition", id, false,
                     (definition, request, runtime) -> List.of(), org.zexnocs.teanekoagent.runtime.prompt.IAgentPromptSource.empty()));
         }
-        var plugins = new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(() ->
-                new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin.class)::descriptor));
+        var plugins = PluginRegistries.enabled(CognitionPlugin.class, ExpressionPlugin.class);
         try (var composed = new AgentService(gate, interactions, tools, new ObjectMapper(), runtime,
                 runtime.scheduler, runtime.clock, logger, references,
                 org.zexnocs.teanekoagent.runtime.prompt.IAgentPromptSource.empty(), personalities, history)) {
@@ -233,10 +232,7 @@ class AgentServiceTest {
         var history = mock(org.zexnocs.teanekoplugin.agent.cognition.memory.history.IAgentHistoryRecorder.class);
         var llm = new org.zexnocs.teanekoagent.component.llm.LLMComponent(
                 new org.zexnocs.teanekocore.file_config.parser.YAMLFileTypeParser());
-        var plugins = new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(() ->
-                new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, Set.of()),
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.cognition.CognitionPlugin.class)::descriptor,
-                PluginDeclarationScanner.declaration(org.zexnocs.teanekoplugin.agent.expression.ExpressionPlugin.class)::descriptor));
+        var plugins = PluginRegistries.enabled(CognitionPlugin.class, ExpressionPlugin.class);
         var pluginRuntime = new org.zexnocs.teanekoagent.plugin.AgentPluginRuntime(plugins,
                 List.of(new org.zexnocs.teanekoagent.component.AgentComponentFeature("teaneko.agent", "llm", llm)),
                 new org.springframework.beans.factory.support.DefaultListableBeanFactory()

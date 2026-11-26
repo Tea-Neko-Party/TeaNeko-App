@@ -4,7 +4,7 @@ import {pluginAvailability, pluginEnabled, PluginRequestSuperseded, usePluginReq
 
 /** 2026/11/07：插件确认框绑定打开时的归属，停用或销毁页面后关闭，旧确认不能继续提交。 */
 export function usePluginDialogs(owner: () => string | null | undefined) {
-  const {capture} = usePluginRequests()
+  const {capture} = usePluginRequests(() => owner() ?? '', () => pluginEnabled(owner()))
   let opened = false
   let pluginId: string | null | undefined
   const close = () => { if (opened) ElMessageBox.close() }

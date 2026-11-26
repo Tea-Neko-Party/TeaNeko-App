@@ -16,11 +16,12 @@ import java.util.TreeSet;
 /**
  * 从条件装配后的 Bean 类型一次编译插件声明，不提前取得插件业务实例。
  * <br>2026/11/07：校验业务包边界与重复 ID，查询只读取完整不可变快照。
+ * <br>2026/11/21：发现时一次读取注解并校验声明。
  *
  * @author zExNocs
  * @date 2026/11/07
  * @since 4.9.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Component
 public final class PluginDeclarationScanner implements IScanner {
@@ -64,7 +65,7 @@ public final class PluginDeclarationScanner implements IScanner {
             if (annotation == null) {
                 continue;
             }
-            var declaration = declaration(type);
+            var declaration = declaration(type, annotation);
             if (found.putIfAbsent(declaration.descriptor().id(), declaration) != null) {
                 throw new IllegalArgumentException("插件标识重复：" + declaration.descriptor().id());
             }
@@ -77,17 +78,13 @@ public final class PluginDeclarationScanner implements IScanner {
     }
 
     /**
-     * 解析已经定位的声明类型，供隔离装配复用相同校验。
+     * 将已发现的注解编译为不可变声明。
      * @param type 声明所在的实际类型
+     * @param annotation 当前类型的插件注解
      * @return 不含可执行业务实例的静态声明
-     * @throws IllegalArgumentException 当类型不属于插件包或没有声明时
+     * @throws IllegalArgumentException 当入口身份、客户端要求或元数据不合法时
      */
-    public static Declaration declaration(Class<?> type) {
-        requirePluginPackage(type);
-        var annotation = AnnotatedElementUtils.findMergedAnnotation(type, TeaNekoPlugin.class);
-        if (annotation == null) {
-            throw new IllegalArgumentException("类型未声明业务插件：" + type.getName());
-        }
+    private static Declaration declaration(Class<?> type, TeaNekoPlugin annotation) {
         var owner = AnnotatedElementUtils.findMergedAnnotation(type, PluginOwned.class);
         if (owner != null && !owner.value().equals(annotation.id())) {
             throw new IllegalArgumentException("插件入口身份与归属不一致：" + type.getName());
@@ -105,7 +102,7 @@ public final class PluginDeclarationScanner implements IScanner {
      * @param type 当前已装配 Bean 的实际类型
      * @throws IllegalArgumentException 当非业务插件类型声明插件归属时
      */
-    public static void validateOwnership(Class<?> type) {
+    private static void validateOwnership(Class<?> type) {
         if (AnnotatedElementUtils.hasAnnotation(type, TeaNekoPlugin.class)
                 || AnnotatedElementUtils.hasAnnotation(type, PluginOwned.class)) {
             requirePluginPackage(type);

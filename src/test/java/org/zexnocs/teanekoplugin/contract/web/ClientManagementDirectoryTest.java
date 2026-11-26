@@ -13,6 +13,7 @@ import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginOwned;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IBeanScanner;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Instant;
 import java.util.List;
@@ -52,8 +53,8 @@ class ClientManagementDirectoryTest {
                 .thenReturn(Map.of("fixture", new IndependentPair<>(
                         UnownedAdapter.class.getAnnotation(TeaNekoClientManagement.class), adapter)));
         doReturn(UnownedAdapter.class).when(beans).getBeanClass(adapter);
-        var plugins = new PluginRegistry(List.of(() -> new PluginDescriptor("test.client", "1", 1, Set.of()),
-                () -> new PluginDescriptor("other.client", "1", 1, Set.of())));
+        var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("test.client", "1", 1, Set.of()),
+                new PluginDescriptor("other.client", "1", 1, Set.of())));
         var factory = new DefaultListableBeanFactory();
         factory.registerSingleton("plugins", plugins);
         var directory = new ClientManagementDirectory(beans, factory.getBeanProvider(PluginRegistry.class));
@@ -95,7 +96,7 @@ class ClientManagementDirectoryTest {
                 .thenReturn(Map.of("fixture", new IndependentPair<>(
                         TestAdapter.class.getAnnotation(TeaNekoClientManagement.class), adapter)));
         doReturn(TestAdapter.class).when(scanner).getBeanClass(adapter);
-        var plugins = new PluginRegistry(List.of(() -> new PluginDescriptor("test.client", "1", 1, Set.of())));
+        var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("test.client", "1", 1, Set.of())));
         var factory = new DefaultListableBeanFactory();
         factory.registerSingleton("plugins", plugins);
         var directory = new ClientManagementDirectory(scanner, factory.getBeanProvider(PluginRegistry.class));

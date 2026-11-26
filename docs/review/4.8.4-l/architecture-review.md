@@ -86,7 +86,7 @@
 | [proactive](../../../src/main/java/org/zexnocs/teanekoplugin/agent/social/proactive/ProactiveComponent.java) | 主动活动准入、公平选择、原 Agent 执行和平台发送 | 有真实活动链；合法空文本表示弃言，不是固定成功或无效服务 | 无 memory 的独立路径已有历史回归；评估收益需结合候选、拒绝和实际送达 |
 | [runtime / plugin](../../../src/main/java/org/zexnocs/teanekoagent/runtime/README.md) | 实例、轮次、共享控制、四阶段及生命周期 | 多组件共用一条执行链，避免九套独立模型循环 | 管线缓存上限为 256 条；未发现无界缓存证据，超限重编译的实际成本未压测 |
 | [workflow](../../../src/main/java/org/zexnocs/teanekoagent/runtime/workflow/README.md) | 可信宿主显式发起、最多八步的顺序多实例协作，共享父预算和身份 | 可运行扩展服务，有离线集成验证；默认聊天不自动调用 | 不具持久化恢复，也未向模型自动开放分派工具；不能宣传为默认自主多 Agent |
-| [文件／代码／知识扩展](../../../src/main/java/org/zexnocs/teanekoagent/component/tool/extension/README.md) | 真实工具绑定、参数／输出／权限适配，加宿主端口 | 适配器有效，但默认无实际文件／代码／完整知识后端 | 没有后端不算实现了沙箱或 RAG；无宿主需求时保留端口，不伪造成功 |
+| [文件／代码／知识扩展](https://github.com/Tea-Neko-Party/TeaNeko-App/blob/36e0188689e0a7b35633e13e9b509ffaa7a0e692/src/main/java/org/zexnocs/teanekoagent/component/tool/extension/README.md) | 真实工具绑定、参数／输出／权限适配，加宿主端口 | 适配器有效，但默认无实际文件／代码／完整知识后端 | 没有后端不算实现了沙箱或 RAG；无宿主需求时保留端口，不伪造成功 |
 | [monitor](../../../src/main/java/org/zexnocs/teanekoagent/runtime/monitor/README.md) | 承接实际 AgentService 观察事件，供活动与诊断展示 | 有真实观察入口，不负责授予权限或改变执行结果 | 事件计数不能证明模型质量；应区分未选择、被拒绝、执行失败与无业务变化 |
 
 ### 4.1 容易误判为重复或无用的功能

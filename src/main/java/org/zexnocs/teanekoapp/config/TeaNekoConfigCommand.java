@@ -3,7 +3,12 @@ package org.zexnocs.teanekoapp.config;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.zexnocs.teanekoapp.message.api.ITeaNekoMessageData;
 import org.zexnocs.teanekocore.command.CommandData;
-import org.zexnocs.teanekocore.command.api.*;
+import org.zexnocs.teanekocore.command.api.Command;
+import org.zexnocs.teanekocore.command.api.CommandPermission;
+import org.zexnocs.teanekocore.command.api.CommandScope;
+import org.zexnocs.teanekocore.command.api.DefaultCommand;
+import org.zexnocs.teanekocore.command.api.DefaultValue;
+import org.zexnocs.teanekocore.command.api.SubCommand;
 import org.zexnocs.teanekocore.database.configdata.exception.ConfigDataNotFoundException;
 import org.zexnocs.teanekocore.database.configdata.exception.ConfigFieldCheckerFailureException;
 import org.zexnocs.teanekocore.database.configdata.exception.ConfigManagerNotFoundException;
@@ -14,7 +19,11 @@ import org.zexnocs.teanekocore.framework.description.Description;
 import org.zexnocs.teanekocore.logger.ILogger;
 import org.zexnocs.teanekocore.utils.ObjectFieldUtil;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -42,21 +51,6 @@ public class TeaNekoConfigCommand {
     private final IConfigDataService iConfigDataService;
     private final IConfigDataQueryService iConfigDataQueryService;
     private final List<IConfigCommandFields> extensions;
-
-    /**
-     * 组合配置发现、查询和写端口，使确认反馈可以等待真实提交。
-     *
-     * @param logger 项目日志接口
-     * @param configManagerScanner 由装配方提供的 {@code ConfigManagerScanner} 协作依赖
-     * @param iConfigDataService 本次装配使用的 {@code IConfigDataService} 服务
-     * @param iConfigDataQueryService 本次装配使用的 {@code IConfigDataQueryService} 服务
-     */
-    public TeaNekoConfigCommand(ILogger logger,
-                                ConfigManagerScanner configManagerScanner,
-                                IConfigDataService iConfigDataService,
-                                IConfigDataQueryService iConfigDataQueryService) {
-        this(logger, configManagerScanner, iConfigDataService, iConfigDataQueryService, List.of());
-    }
 
     /**
      * 组合普通 DTO 字段与独立业务字段；装配时拒绝同名扩展，不依赖扫描顺序。

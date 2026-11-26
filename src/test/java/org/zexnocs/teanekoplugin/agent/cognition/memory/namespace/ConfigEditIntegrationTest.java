@@ -1,5 +1,7 @@
 package org.zexnocs.teanekoplugin.agent.cognition.memory.namespace;
 
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.zexnocs.teanekoagent.integration.config.AgentScopeConfigData;
@@ -81,8 +83,7 @@ class ConfigEditIntegrationTest {
                     new IndependentPair<>(llm.getClass().getAnnotation(
                             org.zexnocs.teanekoagent.component.TeaNekoAgentComponent.class), llm)));
             doReturn(llm.getClass()).when(scanner).getBeanClass(llm);
-            var plugins = new org.zexnocs.teanekocore.plugin.PluginRegistry(List.of(() ->
-                    new org.zexnocs.teanekocore.plugin.PluginDescriptor("teaneko.agent", "1", 1, java.util.Set.of())));
+            var plugins = PluginRegistries.enabled();
             var components = new org.zexnocs.teanekoagent.component.AgentComponentRegistry(scanner,
                     new org.zexnocs.teanekocore.plugin.PluginAccess(plugins));
             var checker = new AgentScopeFieldChecker();

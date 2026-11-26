@@ -30,7 +30,6 @@ import java.time.Instant;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -208,8 +207,8 @@ class RuntimeObservationTest {
             var service = new TaskExecuteService(executor, logger, mock(TaskStageScanner.class), mock(ITaskService.class), scheduler);
             service.installMonitor(monitor);
             service.__executeTask(task);
-            Objects.requireNonNull(task.getExecutingFuture()).join();
-            assertEquals("WAITING_RESULT", monitor.detail(id).state());
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(3))
+                    .until(() -> "WAITING_RESULT".equals(monitor.detail(id).state()));
             assertNull(monitor.detail(id).finishedAt());
             result.complete(EmptyTaskResult.INSTANCE);
             assertEquals("SUCCESS", monitor.detail(id).state());

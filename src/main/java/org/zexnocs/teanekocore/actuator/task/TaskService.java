@@ -5,6 +5,7 @@ import lombok.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.zexnocs.teanekocore.actuator.execution.ExecutionBusyException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskDuplicateKeyException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskExpirationException;
 import org.zexnocs.teanekocore.actuator.task.exception.TaskIllegalStateException;
@@ -20,10 +21,14 @@ import org.zexnocs.teanekocore.cache.ConcurrentMapCacheContainer;
 import org.zexnocs.teanekocore.cache.interfaces.ICacheData;
 import org.zexnocs.teanekocore.cache.interfaces.ICacheDataFactory;
 import org.zexnocs.teanekocore.cache.interfaces.ICacheService;
+import org.zexnocs.teanekocore.event.EventService.ReceiptNotification;
 import org.zexnocs.teanekocore.logger.ILogger;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -33,11 +38,12 @@ import java.util.concurrent.CompletableFuture;
  * <br>2026/11/03：注册真实任务回执的有界观测，不将提交当作业务完成。
  * <br>2026/11/07：限制任务准入并将逻辑等待与实际工作收尾分开。
  * <br>2026/11/07：增加插件归属与有效状态约束。
+ * <br>2026/11/21：回执通知复用原任务的物理名额。
  *
  * @author zExNocs
  * @date 2026/10/28
  * @since 4.0.0
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 public class TaskService implements ITaskService, AutoCloseable {
@@ -51,7 +57,8 @@ public class TaskService implements ITaskService, AutoCloseable {
     public void installPluginBindings(TaskPluginBindings bindings) {
         this.pluginBindings = bindings;
     }
-    private final java.util.Map<UUID, ITask<?>> inFlight = new java.util.HashMap<>();
+    private final Map<UUID, ITask<?>> inFlight = new HashMap<>();
+    private final Map<UUID, ITask<?>> notificationTasks = new HashMap<>();
     private int maxInFlight = 1024;
     private boolean closed;
 
@@ -69,7 +76,7 @@ public class TaskService implements ITaskService, AutoCloseable {
         }
     }
 
-    /** @return 包含逻辑超时后尚未收尾工作的实际占用数量 */
+    /** @return 尚未物理结束的任务名额数，原任务及其回执通知合计一个名额 */
     public int inFlightCount() {
         synchronized (inFlight) {
             return inFlight.size();
@@ -82,7 +89,8 @@ public class TaskService implements ITaskService, AutoCloseable {
         java.util.List<ITask<?>> remaining;
         synchronized (inFlight) {
             closed = true;
-            remaining = java.util.List.copyOf(inFlight.values());
+            remaining = new ArrayList<>(inFlight.values());
+            remaining.addAll(notificationTasks.values());
         }
         remaining.forEach(task -> stopWaiting(task, new TaskExpirationException("任务宿主正在关闭，已开始的工作仍需收尾。")));
     }
@@ -137,25 +145,64 @@ public class TaskService implements ITaskService, AutoCloseable {
     @Override
     public <T> TaskFuture<ITaskResult<T>> subscribeWithFuture(UUID key, @NonNull ITaskConfig<T> config, Class<T> clazz)
         throws TaskDuplicateKeyException {
-        // 2026/11/06：准入覆盖真实工作，等待取消和截止不提前释放容量。
+        return subscribeTask(key, config, clazz, false);
+    }
+
+    @Override
+    public TaskExecution.ExternalAttempt currentExternalAttempt(UUID key) {
+        ITask<?> task;
+        synchronized (inFlight) {
+            task = inFlight.get(key);
+        }
+        if (task == null) {
+            throw new IllegalStateException("无法为未占用名额的任务登记外部回执。");
+        }
+        return task.getExecution().currentExternalAttempt(key);
+    }
+
+    @Override
+    public TaskFuture<ITaskResult<Void>> subscribeNotification(TaskExecution.Receipt receipt,
+            ReceiptNotification notification) {
+        ITask<?> parent;
+        synchronized (inFlight) {
+            parent = inFlight.get(receipt.key);
+        }
+        if (parent == null) {
+            throw new IllegalStateException("回执的原任务已离开当前宿主。");
+        }
+        receipt.retainNotification(parent.getExecution(), notification.root());
+        TaskFuture<ITaskResult<Void>> future;
+        try {
+            future = subscribeTask(UUID.randomUUID(), notification.config(), Void.class, true);
+        } catch (RuntimeException | Error failure) {
+            receipt.releaseNotification();
+            throw failure;
+        }
+        future.bindPhysical(future.physicalCompletion().whenComplete((ignored, failure) -> receipt.releaseNotification()));
+        return future;
+    }
+
+    private <T> TaskFuture<ITaskResult<T>> subscribeTask(UUID key, ITaskConfig<T> config, Class<T> clazz,
+            boolean notification) {
         Task<T> task;
         TaskFuture<ITaskResult<T>> future;
+        var registry = notification ? notificationTasks : inFlight;
         synchronized (inFlight) {
-            if (inFlight.containsKey(key)) {
+            if (inFlight.containsKey(key) || notificationTasks.containsKey(key)) {
                 throw new TaskDuplicateKeyException(key.toString());
             }
-            if (closed || inFlight.size() >= maxInFlight) {
-                throw new org.zexnocs.teanekocore.actuator.execution.ExecutionBusyException("任务在途容量已满或正在关闭。");
+            if (closed || (!notification && inFlight.size() >= maxInFlight)) {
+                throw new ExecutionBusyException("任务在途容量已满或正在关闭。");
             }
             future = new TaskFuture<>(logger, config.getName(), new CompletableFuture<>());
             task = new Task<>(key, config, future, clazz);
-            inFlight.put(key, task);
+            registry.put(key, task);
             taskMap.putIfAbsent(key, task);
         }
         var released = task.getExecution().completion().whenComplete((ignored, failure) -> {
             taskMap.remove(key);
             synchronized (inFlight) {
-                inFlight.remove(key, task);
+                registry.remove(key, task);
             }
         });
         future.bindPhysical(released);

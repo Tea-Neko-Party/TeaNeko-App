@@ -1,36 +1,35 @@
 package org.zexnocs.teanekoplugin.agent.social.social;
 
-import org.zexnocs.teanekoplugin.agent.cognition.CognitionContext;
-
-// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
-
-// 2026/11/07：按插件归属迁移业务实现，保留底层契约、持久标识和事务边界。
-
-
 import org.springframework.stereotype.Service;
-import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
 import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolContext;
 import org.zexnocs.teanekoagent.runtime.AgentActorContext;
 import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
 import org.zexnocs.teanekocore.utils.StableDigest;
+import org.zexnocs.teanekoplugin.agent.cognition.CognitionContext;
+import org.zexnocs.teanekoplugin.agent.cognition.memory.runtime.IAgentMemoryReferences;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+
+// 2026/11/07：认知业务契约归入插件，纯会话数据沿用运行底座。
+// 2026/11/07：按插件归属迁移业务实现，保留底层契约、持久标识和事务边界。
 
 /**
  * 从真实来信观察互动；情感评估使用本轮证据、限幅、冷却和永久来源防重。
  * <br>2026/11/06：不因刷消息自动增加好感；短期情绪回归平静，关系不因沉默自动惩罚。
  * <br>2026/11/07：按插件归属迁移业务实现，保留原配置与持久化契约。
  * <br>2026/11/07：业务归属与通用底座按职责分离，保留持久身份及完成边界。
+ * <br>2026/11/21：工具只返回当前聊天仍启用的社交状态。
  *
  * @author zExNocs
  * @date 2026/11/06
  * @since 4.8.6-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 @org.zexnocs.teanekocore.plugin.PluginOwned("agent.social")
@@ -122,8 +121,17 @@ public final class SocialStateService {
                                     mood.isEmpty() ? old.mood() : Math.clamp(old.currentMood(now, decay) + feeling, -100, 100),
                                     mood.isEmpty() ? old.moodAt() : now, now, evidence, old.lastUser(), old.sourceKey(),
                                     old.lastCare(), old.reminders(), old.pending(), old.nextCare(), old.revision() + 1);
-                        })).thenApply(state -> "已按本轮证据检查关系变化；亲近度=" + state.affinity()
-                        + "，心情=" + state.currentMood(now, decay) + "。重复证据和冷却内评估不会累加，不向用户报告内部数值。");
+                        })).thenApply(state -> {
+                            var visible = new StringJoiner("，");
+                            if (affinity.isPresent() && access.settings(scope, "affinity").equals(affinity)) {
+                                visible.add("亲近度=" + state.affinity());
+                            }
+                            if (mood.isPresent() && access.settings(scope, "mood").equals(mood)) {
+                                visible.add("心情=" + state.currentMood(now, decay));
+                            }
+                            return visible.length() == 0 ? "当前未装配可用的关系或心情组件。"
+                                    : "已按本轮证据检查关系变化；" + visible + "。重复证据和冷却内评估不会累加，不向用户报告内部数值。";
+                        });
     }
 
     /**

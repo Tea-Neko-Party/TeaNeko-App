@@ -139,7 +139,8 @@ class ProactiveWithoutMemoryTest {
                     mock(org.zexnocs.teanekoagent.llm.framework.interaction.ILLMInteractionService.class), db.mapper))) {
                     // 2026/11/07：独立宿主显式启用自主业务生命周期。
                     service.start().toCompletableFuture().join();
-                    var outcome = service.candidate(target, AgentTriggerGate.Kind.INTERJECTION,
+                    var kind = restart < 2 ? AgentTriggerGate.Kind.INTERJECTION : AgentTriggerGate.Kind.TIMER;
+                    var outcome = service.candidate(target, kind,
                             restart < 2 ? "同一发生" : "空资料发生", restart < 2 ? "大家一起看这个问题" : "")
                         .toCompletableFuture().get(4, TimeUnit.SECONDS);
                     assertEquals(restart == 0 ? AgentRuntimeMonitor.Delivery.SENT : restart == 1

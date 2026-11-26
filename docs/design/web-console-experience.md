@@ -12,17 +12,7 @@
 
 ## 前端选择
 
-以下保留前端选型依据，首批已选择第一组并创建 frontend 工程及兼容依赖锁；其余为备选。判断依据是配置表单、层级导航、日志列表、操作时间线和聊天界面的实现成本；不是通用框架排名。
-
-| 组合 | 适合本项目的部分 | 取舍 |
-| --- | --- | --- |
-| Vue 3 + TypeScript + Vite + Element Plus，优先建议 | 配置表单、表格、树形导航、时间线等已有组件可组合使用，业务页面容易拆分 | 运行轨迹图与聊天消息仍需自己组织，不能把组件演示直接当产品界面 |
-| React + TypeScript + Vite + Ant Design | 管理类组件丰富，适合较多定制交互及后续复杂可视化 | 需要统一状态与请求约定，避免为小页面重复组合工具 |
-| Vue 3 + TypeScript + Vite + Naive UI | 沿用 Vue 方案，组件主题更便于统一定制 | 若已有 Element Plus 表单方案，不应同时混用两套组件库 |
-
-上述组件依据分别见 [Vue TypeScript 指南](https://vuejs.org/guide/typescript/overview)、[Element Plus 组件目录](https://element-plus.org/en-US/component/overview.html)、[Ant Design 官方说明](https://ant.design/docs/react/introduce/)及 [Naive UI 官方仓库](https://github.com/tusen-ai/naive-ui)。本期管理界面无搜索收录需求，首选静态 SPA；有服务端渲染需求时再评估额外服务层。锁定依赖时重新核验兼容性和维护状态。
-
-路由、认证状态和必要界面偏好独立管理；后端快照、分页游标和资源版本由统一请求层管理。服务器数据不维护多份相互覆盖的状态。先提供表格和时间线，确有复杂关系时再加入节点图；大日志列表使用虚拟滚动，网络查询仍分页及限量。
+4.7.0-l 选用 Vue 3、TypeScript、Vite 与 Element Plus，以支持配置表单、导航和时间线。构建命令与现行页面入口见[前端工程](../../frontend/README.md)。
 
 ## 导航与可理解的模型
 

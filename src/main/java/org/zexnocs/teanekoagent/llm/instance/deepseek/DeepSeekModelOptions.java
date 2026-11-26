@@ -27,11 +27,12 @@ import java.util.Optional;
  * <br>2026/11/06：专用参数复制保留输出 Schema。
  * <br>2026/11/07：根据原提交职责恢复编码损坏的历史注释。
  * <br>2026/11/07：迁入独立 LLM 子模块，保留公开协议与原配置语义。
+ * <br>2026/11/21：通用选项随基础协议复制并保留图片能力。
  *
  * @author zExNocs
  * @date 2026/06/09
  * @since 4.4.1
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Getter
 @Setter
@@ -165,7 +166,7 @@ public class DeepSeekModelOptions extends LLMModelOptions {
             return result;
         }
 
-        _findSomething(overrides, result);
+        copyCommonValues(result, overrides);
 
         var metadata = new LinkedHashMap<String, Object>();
         result.findMetadata().ifPresent(metadata::putAll);
@@ -173,32 +174,6 @@ public class DeepSeekModelOptions extends LLMModelOptions {
         result.setMetadata(metadata);
         copyDeepSeekOptions(result, overrides);
         return result;
-    }
-
-    /**
-     * 2026/11/02：补充通用选项覆盖步骤的参数与职责说明，不改变合并行为。
-     * @param overrides 提供已设置覆盖值的选项
-     * @param result 接收覆盖值的轮次私有选项
-     */
-    private static void _findSomething(ILLMModelOptions overrides, DeepSeekModelOptions result) {
-        overrides.findProvider().ifPresent(result::setProvider);
-        overrides.findModel().ifPresent(result::setModel);
-        overrides.findThinking().ifPresent(result::setThinking);
-        overrides.findMaxTokens().ifPresent(result::setMaxTokens);
-        // 2026/11/04：供应商参数转换继续保留本地上下文准入快照。
-        overrides.findContextWindow().ifPresent(result::setContextWindow);
-        overrides.findFrequencyPenalty().ifPresent(result::setFrequencyPenalty);
-        overrides.findTemperature().ifPresent(result::setTemperature);
-        overrides.findTopP().ifPresent(result::setTopP);
-        overrides.findPresencePenalty().ifPresent(result::setPresencePenalty);
-        overrides.findResponseFormat().ifPresent(result::setResponseFormat);
-        // 2026/11/06：保留统一描述，原生协议能否发送 Schema 由模型能力决定。
-        overrides.findResponseSchema().ifPresent(result::setResponseSchema);
-        overrides.findStopWords().ifPresent(result::setStopWords);
-        overrides.findStream().ifPresent(result::setStream);
-        overrides.findTools().ifPresent(result::setTools);
-        overrides.findToolChoice().ifPresent(result::setToolChoice);
-        overrides.findLogprobs().ifPresent(result::setLogprobs);
     }
 
     /**
@@ -275,20 +250,6 @@ public class DeepSeekModelOptions extends LLMModelOptions {
     @Override
     public Optional<Map<String, Object>> findMetadata() {
         return Optional.of(getMetadata());
-    }
-
-    /**
-     * 复制通用 options 字段。
-     *
-     * @param target 目标 DeepSeek options
-     * @param source 源 options
-     */
-    private static void copyCommonOptions(DeepSeekModelOptions target, @Nullable ILLMModelOptions source) {
-        if (source == null) {
-            return;
-        }
-        _findSomething(source, target);
-        source.findMetadata().ifPresent(metadata -> target.setMetadata(new LinkedHashMap<>(metadata)));
     }
 
     /**

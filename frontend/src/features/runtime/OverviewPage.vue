@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // 2026/11/07：按功能目录引用共享能力与页面契约。
 import {computed, ref} from 'vue'
-import {ElCard} from 'element-plus'
-import ConsoleIcon from '../../shared/components/ConsoleIcon.vue'
+import {ElAlert} from 'element-plus'
 import MachineStatusView from './MachineStatusView.vue'
 import PlatformCards from '../platforms/PlatformCards.vue'
 import {usePageContext} from '../../app/pages/page-contracts'
@@ -13,6 +12,7 @@ defineOptions({inheritAttrs: false})
 const {platforms, overview} = context
 const machine = ref<InstanceType<typeof MachineStatusView>>()
 const connections = computed(() => platforms.value.reduce((total, item) => total + item.connections, 0))
+const disconnected = computed(() => platforms.value.filter(item => item.state === 'DISCONNECTED').map(item => item.name))
 const date = (value?: string) => value ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '尚未更新'
 async function refresh() {
   await context.refresh()
@@ -22,12 +22,9 @@ defineExpose({refresh})
 </script>
 
 <template>
-  <div class="stats">
-    <ElCard shadow="never"><div class="stat-label"><span>客户端</span><ConsoleIcon name="platforms" /></div><strong>{{ platforms.length }}</strong></ElCard>
-    <ElCard shadow="never"><div class="stat-label"><span>开放连接</span><span class="live-dot"></span></div><strong>{{ connections }}</strong></ElCard>
-    <ElCard shadow="never"><div class="stat-label"><span>应用版本</span><ConsoleIcon name="overview" /></div><strong class="version">{{ overview?.version ?? '读取中' }}</strong></ElCard>
-  </div>
-  <MachineStatusView ref="machine" @expired="context.expired" />
+  <ElAlert v-if="disconnected.length" :title="disconnected.join('、') + ' 未连接'" type="warning" show-icon :closable="false" />
+  <div class="overview-summary"><span><strong>{{ platforms.length }}</strong> 个客户端</span><span><strong>{{ connections }}</strong> 个开放连接</span><span>版本 {{ overview?.version ?? '读取中' }}</span></div>
   <div class="section-title"><h2>客户端</h2><span class="small muted">{{ date(overview?.observedAt) }}</span></div>
   <PlatformCards />
+  <MachineStatusView ref="machine" @expired="context.expired" />
 </template>

@@ -30,6 +30,8 @@ import org.zexnocs.teanekocore.command.api.CommandPermission;
 import org.zexnocs.teanekocore.command.api.DefaultCommand;
 import org.zexnocs.teanekocore.command.api.SubCommand;
 import org.zexnocs.teanekocore.command.interfaces.ICommandDispatcher;
+import org.zexnocs.teanekocore.database.easydata.core.interfaces.IEasyDataService;
+import org.zexnocs.teanekocore.database.easydata.general.GeneralEasyDataObject;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.framework.pair.IndependentPair;
 import org.zexnocs.teanekocore.logger.ILogger;
@@ -88,7 +90,10 @@ class ClientConsoleIntegrationTest {
      * @return 指令台独立域；生产装配继续使用 App 的 GeneralEasyData 实体
      */
     private ConsoleOperationStore store(NamespaceDatabaseFixture db) {
-        return new ConsoleOperationStore(db.data.inNamespace("console-test").get("operations"), db.mapper);
+        var service = mock(IEasyDataService.class);
+        var operations = db.data.inNamespace("web.console.v1").get("operations");
+        when(service.getEasyDataFor(GeneralEasyDataObject.class, "web.console.v1", "operations")).thenReturn(operations);
+        return new ConsoleOperationStore(service, db.mapper);
     }
 
     /**

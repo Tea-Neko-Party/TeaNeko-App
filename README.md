@@ -34,7 +34,7 @@
 | 1 · 获取源码 | `git clone https://github.com/Tea-Neko-Party/TeaNeko-App.git`<br>`cd TeaNeko-App` | 后续命令均在项目根目录执行 |
 | 2 · 执行权限 | `chmod +x gradlew` | 仅 Linux / macOS 首次使用时执行 |
 | 3 · 生成配置 | `./gradlew copyTemplatesToConfig` | 补充缺少的模板，不覆盖已有配置 |
-| 4 · 配置连接 | `src/main/resources/application-prod.properties`<br>`config/web/security.yml` | 分别配置数据库、控制台 HTTPS 来源与可信代理 |
+| 4 · 配置连接 | `config/application-prod.properties`<br>`config/web/security.yml` | 分别配置数据库、控制台 HTTPS 来源与可信代理 |
 | 5 · 构建项目 | `./gradlew bootJar` | 自动安装前端依赖、检查并打包网页 |
 | 6 · 准备数据库 | [安装与迁移](docs/development/database-upgrades.md) | 备份后执行配套迁移；生产启动只校验结构 |
 | 7 · 启动服务 | `./gradlew bootRun` | 默认 **`prod`**，同一后端提供网页和 API |
@@ -74,7 +74,7 @@
 
 ## 开发环境
 
-复制 `application-prod.properties` 为同目录的 `application-dev.properties`，配置测试数据库，再显式启动联合开发：
+开发数据库连接填写在工作目录的 `config/application-dev.properties`（可从生产配置模板复制）。启动联合开发：
 
 ```shell
 ./gradlew bootRun -PspringProfile=dev,web-dev
@@ -94,7 +94,7 @@
 | Agent | [部署说明](docs/development/agent-deployment.md) · [组件装配](docs/development/agent-composition.md) | 启用对话、装配记忆、人格与工具 |
 | 网页操作 | [聊天](docs/development/web-console-chat.md) · [工作区](docs/development/web-console-agent.md) · [任务与日志](docs/development/web-console-runtime.md) | 聊天、活动、记忆与运行状态 |
 | 插件开发 | [插件指南](docs/development/plugins/README.md) · [项目分层](docs/development/project-layers.md) | Core、Agent、工具、组件、事件与管理扩展 |
-| 代码质量 | [格式与增量检查](docs/development/code-quality.md) · [审查索引](docs/review/README.md) · [当前剩余验收](docs/review/4.8.7-l/next-steps.md) | 共享代码样式、检查命令、已完成范围与验证边界 |
+| 代码质量 | [格式与增量检查](docs/development/code-quality.md) · [审查索引](docs/review/README.md) · [当前剩余验收](docs/review/4.9.1-l/next-steps.md) | 共享代码样式、检查命令、已完成范围与验证边界 |
 | 版本与计划 | [版本操作](docs/development/versioning.md) · [发布日志](docs/changelog/README.md) · [计划索引](docs/plan/README.md) | 构建版本、发布流程与开发记录 |
 
 ## 交流

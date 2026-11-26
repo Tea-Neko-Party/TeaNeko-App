@@ -1,15 +1,21 @@
 package org.zexnocs.teanekocore.file_config;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.zexnocs.teanekoapp.TeaNekoAppApplication;
-import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
+import org.junit.jupiter.api.io.TempDir;
+import org.zexnocs.teanekocore.file_config.api.FileConfig;
+import org.zexnocs.teanekocore.file_config.api.FileConfigType;
+import org.zexnocs.teanekocore.file_config.parser.JsonFileTypeParser;
+import org.zexnocs.teanekocore.logger.ILogger;
 
-import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ConcurrentModificationException;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * file 写入测试
@@ -22,45 +28,28 @@ import java.io.IOException;
  * @since 4.2.0
  * @version 4.7.2-l
  */
-@SpringBootTest(classes = TeaNekoAppApplication.class)
-public class TestFileTest {
-    @Autowired
-    private IFileConfigService iFileConfigService;
-
-    /**
-     * 测试 write
-     */
+class TestFileTest {
     @Test
-    public void testWrite() {
-        var data = iFileConfigService.get(DefaultTestFileConfig.class);
-        Assertions.assertEquals("default", data.getData());
-        try {
-            data.setData("write");
-            iFileConfigService.write(data);
-            var data2 = iFileConfigService.get(DefaultTestFileConfig.class);
-            Assertions.assertEquals("write", data2.getData());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
+    void writePersistsCurrentObjectAndRejectsPreviousGeneration(@TempDir Path root) throws Exception {
+        var types = mock(FileConfigScanner.class);
+        var parsers = mock(FileTypeScanner.class);
+        var parser = new JsonFileTypeParser();
+        when(types.declarations()).thenReturn(Map.of(DefaultTestFileConfig.class,
+                DefaultTestFileConfig.class.getAnnotation(FileConfig.class)));
+        when(parsers.get(FileConfigType.JSON)).thenReturn(parser);
+        var service = new FileConfigService(parsers, types, mock(ILogger.class), root);
+        service.reload();
 
-    /**
-     * 删除原有测试文件，并同步刷新该测试宿主的缓存状态。
-     * 2026/11/04：写入前重新加载，保留生产代码对旧缓存覆盖磁盘的拒绝。
-     *
-     */
-    @BeforeEach
-    public void setup() {
-        DefaultTestFileConfig.delete();
-        iFileConfigService.reload();
-    }
+        var old = service.requireCurrent(DefaultTestFileConfig.class);
+        old.setData("第一次写入");
+        service.write(old);
+        Path file = root.resolve("test/default_config.json");
+        assertEquals("第一次写入", parser.readDocument(Files.readAllBytes(file)).get("data").asString());
 
-    /**
-     * 删除新建的文件
-     *
-     */
-    @AfterEach
-    public void after() {
-        DefaultTestFileConfig.delete();
+        Files.writeString(file, "{\"data\":\"外部修改\"}");
+        service.reload();
+        assertThrows(ConcurrentModificationException.class, () -> service.write(old));
+        assertEquals("外部修改", service.requireCurrent(DefaultTestFileConfig.class).getData());
+        assertEquals("外部修改", parser.readDocument(Files.readAllBytes(file)).get("data").asString());
     }
 }

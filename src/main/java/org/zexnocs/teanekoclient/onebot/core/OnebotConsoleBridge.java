@@ -26,11 +26,12 @@ import java.util.concurrent.CompletionStage;
  * OneBot 指令台能力：要求真实唯一账号、原平台状态和固定连接，保留原发送事件及响应解析。
  *
  * <br>2026/11/04：校正 @since 为首次引入版本。
+ * <br>2026/11/21：固定发送通道的回执由原 OneBot 客户端认领。
  *
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.7.0-l
- * @version 4.7.0-l
+ * @version 4.9.1-l
  */
 @Service
 public final class OnebotConsoleBridge {
@@ -138,6 +139,11 @@ public final class OnebotConsoleBridge {
     private <S extends ISendParamsData<OnebotMessageSendResponseData>> CompletionStage<String> send(
             S params, OnebotClient.ConnectionIdentity identity, Runnable guard) {
         var pinned = new IClient() {
+            @Override
+            public IClient receiptSource() {
+                return client.receiptSource();
+            }
+
             /** @param message 原发送事件冻结后的协议正文 */
             @Override
             public void send(String message) {

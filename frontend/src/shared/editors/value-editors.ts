@@ -18,7 +18,7 @@ export function registerValueEditor(id: string, definition: ValueEditorDefinitio
 export function valueEditor(id: string) { return definitions.get(id) }
 
 /** 格式化只变更空白，不通过 JS 数值重新编码，保留 Long、大整数、指数和重复键。 */
-export function formatJSON(text: string): string {
+function formatJSON(text: string): string {
   JSON.parse(text)
   const tokens = text.match(/"(?:\\.|[^"\\])*"|true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],:]/g) ?? []
   let result = ''

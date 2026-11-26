@@ -3,12 +3,12 @@ package org.zexnocs.teanekoapp.plugin;
 // 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
 
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.core.annotation.Order;
 import org.springframework.context.SmartLifecycle;
-import org.jspecify.annotations.Nullable;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.zexnocs.teanekocore.plugin.IPluginLifecycle;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
 import java.util.HashMap;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -27,11 +26,12 @@ import java.util.concurrent.TimeUnit;
 /**
  * 宿主持有的插件管理用例，先确认并持久意愿，再协调真实生命周期。
  * <br>2026/11/07：版本、影响确认、原操作防重和主体隔离共用同一管理边界。
+ * <br>2026/11/21：管理目录始终使用已装配的贡献来源。
  *
  * @author zExNocs
  * @date 2026/11/07
  * @since 4.9.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Service
 @Order(1000)
@@ -42,18 +42,10 @@ public final class PluginManagementService implements ApplicationRunner, SmartLi
     private final PluginClientDirectory clients;
     private final PluginOperationJournal journal;
     private final ObjectProvider<IPluginLifecycle> lifecycles;
-    private @org.jspecify.annotations.Nullable PluginContributionDirectory contributions;
+    private final PluginContributionDirectory contributions;
     private boolean ready;
     private boolean changing;
 
-    /**
-     * 2026/11/07：安装已缓存的跨层贡献说明，原独立生命周期测试可不装配页面来源。
-     * @param contributions 完整安装目录
-     */
-    @org.springframework.beans.factory.annotation.Autowired
-    public void installContributions(PluginContributionDirectory contributions) {
-        this.contributions = contributions;
-    }
     private boolean closing;
     private boolean closed;
     private CompletableFuture<Void> settled = CompletableFuture.completedFuture(null);
@@ -66,16 +58,18 @@ public final class PluginManagementService implements ApplicationRunner, SmartLi
      * @param store 持久意愿
      * @param clients 客户端需求
      * @param journal 原操作账本
+     * @param contributions 已安装的贡献目录
      * @param lifecycles 容器拥有的生命周期提供者
      */
     public PluginManagementService(PluginRegistry plugins, PluginRuntime runtime, PluginStateStore store,
                                     PluginClientDirectory clients, PluginOperationJournal journal,
-                                    ObjectProvider<IPluginLifecycle> lifecycles) {
+                                    PluginContributionDirectory contributions, ObjectProvider<IPluginLifecycle> lifecycles) {
         this.plugins = plugins;
         this.runtime = runtime;
         this.store = store;
         this.clients = clients;
         this.journal = journal;
+        this.contributions = contributions;
         this.lifecycles = lifecycles;
     }
 
@@ -145,7 +139,7 @@ public final class PluginManagementService implements ApplicationRunner, SmartLi
                     pending ? "PENDING_RESTART" : status.state(),
                     pending ? "启用意愿已保存，需要重启应用后生效。" : status.reason(), pending,
                     plugins.dependencies(id), clients.requiredClients(id),
-                    contributions == null ? List.of() : contributions.list(id));
+                    contributions.list(id));
         }).toList();
         return new PluginManagement.Catalog(revision(), items);
     }

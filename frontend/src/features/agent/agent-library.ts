@@ -4,7 +4,7 @@ import {onBeforeUnmount, ref, watch} from 'vue'
 import {ApiError, request} from '../../shared/api/client'
 
 export interface LibraryItem {id: string; name: string; detail: string; generation: number; revision: number; readOnly: boolean; mappings: {client: string; platformId: string; nickname: string}[]}
-export interface LibraryQuery {kind: 'memory' | 'personality' | 'profiles'; namespace?: string; generation?: number}
+interface LibraryQuery {kind: 'memory' | 'personality' | 'profiles'; namespace?: string; generation?: number}
 interface LibraryPage {items: LibraryItem[]; next: string}
 
 export function useAgentLibrary(query: () => LibraryQuery, expired: () => void) {

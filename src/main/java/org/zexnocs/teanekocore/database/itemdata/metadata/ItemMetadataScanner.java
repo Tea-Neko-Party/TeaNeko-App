@@ -1,68 +1,57 @@
 package org.zexnocs.teanekocore.database.itemdata.metadata;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
-import org.zexnocs.teanekocore.framework.bimap.IBimap;
-import org.zexnocs.teanekocore.framework.bimap.LockBiMap;
-import org.zexnocs.teanekocore.logger.ILogger;
-import org.zexnocs.teanekocore.reload.AbstractScanner;
+import org.zexnocs.teanekocore.reload.SnapshotScanner;
 import org.zexnocs.teanekocore.utils.scanner.inerfaces.IClassScanner;
 
-import java.util.Objects;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * 扫描出带有 ItemMetadata 注解的类
  * 用于将 type → class 的映射关系存储在 itemDataMap 中
+ * <br>2026/11/21：仅在重扫成功后发布完整目录。
  *
  * @see ItemMetadata
  * @author zExNocs
  * @date 2026/02/16
  * @since 4.0.0
+ * @version 4.9.1-l
  */
 @Service
-public class ItemMetadataScanner extends AbstractScanner {
-    private final ILogger logger;
-
-    /// type → ItemMetadata 类 的映射
-    private final IBimap<String, Class<?>> type2Class = new LockBiMap<>();
-
-    /// 类扫描器
+public class ItemMetadataScanner extends SnapshotScanner<ItemMetadataScanner.Directory> {
     private final IClassScanner iClassScanner;
 
-    @Autowired
-    public ItemMetadataScanner(ILogger logger, IClassScanner iClassScanner) {
-        this.logger = logger;
+    public ItemMetadataScanner(IClassScanner iClassScanner) {
         this.iClassScanner = iClassScanner;
     }
 
     /**
-     * 扫描带有 ItemMetadata 注解的类
-     */
-    @Override
-    protected synchronized void _scan() {
-        var map = iClassScanner.getClassesWithAnnotation(ItemMetadata.class);
-        for(var entry : map.entrySet()) {
-            var annotation = entry.getValue();
-            var clazz = entry.getKey();
-            // 存储映射
-            if (type2Class.containsKey(annotation.value())) {
-                logger.errorWithReport("ItemDataScanner",
-                        "扫描物品数据类型失败，发现重复的物品数据类型：" + annotation.value() +
-                                "，类 " + clazz.getName() +
-                                " 与类 " + Objects.requireNonNull(type2Class.getValue(annotation.value())).getName() + " 冲突。");
-            } else {
-                type2Class.put(annotation.value(), clazz);
-            }
-        }
-    }
-
-    /**
-     * 清理原始数据的方法。
+     * 同一次物品元数据扫描生成的双向索引。
      *
+     * @author zExNocs
+     * @date 2026/11/21
+     * @since 4.9.1-l
+     * @version 4.9.1-l
      */
+    record Directory(Map<String, Class<?>> byType, Map<Class<?>, String> byClass) {}
+
     @Override
-    protected void _clear() {
-        type2Class.clear();
+    protected Directory scanSnapshot() {
+        var byType = new HashMap<String, Class<?>>();
+        var byClass = new HashMap<Class<?>, String>();
+        for (var entry : iClassScanner.getClassesWithAnnotation(ItemMetadata.class).entrySet()) {
+            var type = entry.getValue().value();
+            var clazz = entry.getKey();
+            var previous = byType.putIfAbsent(type, clazz);
+            if (previous != null) {
+                throw new IllegalStateException("物品元数据类型 %s 重复注册：%s 和 %s。".formatted(
+                        type, previous.getName(), clazz.getName()));
+            }
+            byClass.put(clazz, type);
+        }
+        return new Directory(Map.copyOf(byType), Map.copyOf(byClass));
     }
 
     /**
@@ -71,11 +60,11 @@ public class ItemMetadataScanner extends AbstractScanner {
      * @param type 物品数据类型
      * @return 物品数据类型对应的 class
      */
-    public Class<?> getClassFromType(String type) {
+    public @Nullable Class<?> getClassFromType(@Nullable String type) {
         if (type == null || type.isEmpty()) {
             return null;
         }
-        return type2Class.getValue(type);
+        return snapshot().byType().get(type);
     }
 
     /**
@@ -84,10 +73,10 @@ public class ItemMetadataScanner extends AbstractScanner {
      * @param clazz 物品数据 class
      * @return 物品数据 class 对应的类型
      */
-    public String getTypeFromClass(Class<?> clazz) {
+    public @Nullable String getTypeFromClass(@Nullable Class<?> clazz) {
         if (clazz == null) {
             return null;
         }
-        return type2Class.getKey(clazz);
+        return snapshot().byClass().get(clazz);
     }
 }

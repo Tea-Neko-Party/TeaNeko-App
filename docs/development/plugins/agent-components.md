@@ -8,7 +8,7 @@ v4.8.0-l 起，新增面向聊天装配的能力优先使用 `IAgentComponent`�
 - Component 声明默认参数、字段、校验、独占数据键及系统。原文序列化到 cfg，公共实体仅保存不可变、脱敏参数。
 - System 由 Spring 管理，实现 `IEntitySystem`，声明读写键及顺序，返回真实工作的 `CompletionStage<SystemResult>`。存储和协议继续使用业务端口。
 
-框架通用的组件合同、LLM、工具与技能装配保留在 `teanekoagent.component`。业务组件位于 `teanekoplugin/agent`：`cognition` 管理记忆与人格，`expression` 管理表达与图库，`social` 管理社交状态，`automation` 管理计划和主动触发。参数、系统、领域服务、存储适配和专属配置按插件一起归档。官方客户端仍位于 `teanekoclient`，通过 Agent 的下层运行端口适配业务能力，不反向引用插件包。
+框架组件合同位于 `teanekoagent.component`。记忆、人格、技能、主动活动等业务组件由对应插件声明，归属和用途见[装配表](../agent-composition.md)。官方客户端通过 Agent 的下层运行端口适配业务能力。
 
 | 阶段 | 用途 |
 | --- | --- |
@@ -61,7 +61,7 @@ public final class LocaleComponent extends DeclaredAgentComponent {
 
 组件可覆写 `tools()`、`prompts()`、`promptNames()`；工具还需要 `tool`，资料名须唯一。复用旧 `IAgentFeature` 用 `features()` 声明依赖，不重复实例化服务。插件参数从组件读取，不向 `AgentScopeConfigData` 加平铺字段。插件配置适配器通过 `AgentComponentAccess.settings(scope, componentId)` 读取当前有效参数；已有权威配置快照时可使用对应重载，避免重复查询。目录由初始化发布，运行调用只复核当前资格。宿主只保留通用运行字段和原生 LLM 路由，未知历史节点按原 JSON 类型保存，交给所属插件的迁移器解释。
 
-参数的类型与默认值由 `DeclaredAgentComponent` 处理，时区、范围、策略表达式等业务规则在所属组件的 `validate` 中实现。不要新增集中业务字段表、业务 getter/setter 或宿主中的组件 ID 分支。完整持久配置经 `normalizeConfiguration` 迁移及校验，再由 `effective` 生成运行装配；管理页面的可见字段投影不得成为运行配置来源。
+参数的类型与默认值由 `DeclaredAgentComponent` 处理，时区、范围、策略表达式等业务规则在所属组件的 `validate` 中实现。不要新增集中业务字段表、业务 getter/setter 或宿主中的组件 ID 分支。运行时将完整持久配置交给 `effectiveConfiguration`，在同一份已发布目录上迁移、校验并筛选可执行组件；管理页面继续使用独立的脱敏投影。
 
 组件拥有的资料服务若作为独立 Spring Bean，须实现 `IAgentComponentPromptSource`，并由组件的 `prompts()` 返回。它只通过组件选择和插件守卫执行，不参与宿主全局来源选择。独立宿主仍可提供一个普通 `IAgentPromptSource`；多个宿主来源必须显式组合，启动冲突会列出来源类型。验证装配时应包含 `AgentExecutionConfig` 创建的实际 `AgentService`，仅创建目录不能验证完整服务组合。
 

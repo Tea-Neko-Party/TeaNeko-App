@@ -19,6 +19,7 @@ import org.zexnocs.teanekocore.database.configdata.interfaces.IConfigDataService
 import org.zexnocs.teanekocore.event.interfaces.IEventService;
 import org.zexnocs.teanekocore.file_config.interfaces.IFileConfigService;
 import org.zexnocs.teanekocore.logger.ILogger;
+import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
 import org.zexnocs.teanekocore.utils.StableDigest;
 import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerEvents;
@@ -27,6 +28,7 @@ import org.zexnocs.teanekoplugin.agent.social.proactive.adapter.ProactiveCoordin
 import org.zexnocs.teanekoplugin.agent.social.proactive.adapter.ProactiveService;
 import org.zexnocs.teanekoplugin.agent.social.proactive.adapter.ProactiveTargets;
 import org.zexnocs.teanekoplugin.contract.agent.AgentComponentFixtures;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -151,8 +153,7 @@ class AgentComponentReliabilityTest {
             var store = new org.zexnocs.teanekoplugin.agent.automation.schedule.EasyDataScheduleStore(db.data, db.mapper);
             var adapter = mock(org.zexnocs.teanekoplugin.agent.automation.schedule.adapter.NativeScheduleAdapter.class);
             when(adapter.checkIdentity(any(), any(), any())).thenReturn(CompletableFuture.completedStage(null));
-            var plugins = new PluginRegistry(List.of(
-                    () -> new org.zexnocs.teanekocore.plugin.PluginDescriptor("sample", "1", 1, Set.of())));
+            var plugins = PluginRegistries.enabled(List.of(new PluginDescriptor("sample", "1", 1, Set.of())));
             var calls = new java.util.concurrent.atomic.AtomicInteger();
             var contribution = new org.zexnocs.teanekoplugin.agent.automation.schedule.AgentTaskAction("sample", "custom",
                     (task, guard) -> guard.get().thenApply(ignored -> {

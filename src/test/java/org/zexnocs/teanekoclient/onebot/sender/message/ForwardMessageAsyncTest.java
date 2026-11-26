@@ -2,6 +2,9 @@ package org.zexnocs.teanekoclient.onebot.sender.message;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.zexnocs.teanekoapp.message.api.ITeaNekoContent;
+import org.zexnocs.teanekoapp.message.content.NodeTeaNekoContentPart;
+import org.zexnocs.teanekoapp.message.content.TextTeaNekoContentPart;
 import org.zexnocs.teanekoapp.sender.MessageSendFailedException;
 import org.zexnocs.teanekoapp.sender.api.sender_box.IForwardMessageSenderBuilder;
 import org.zexnocs.teanekoapp.sender.interfaces.ISenderService;
@@ -27,9 +30,23 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * 离线验证群聊与私聊转发的分段完成链及任务参数保持。
@@ -131,21 +148,30 @@ class ForwardMessageAsyncTest {
             assertEquals(3, send.retries());
             assertEquals(Duration.ofMillis(300), send.retryInterval());
             var params = ((OnebotSendData<?, ?>) event.getData()).getParams();
+            List<? extends ITeaNekoContent> messages;
             if (group) {
                 var data = assertInstanceOf(GroupForwardMessageSendParamsData.class, params);
                 assertEquals(789L, data.getGroupId());
                 assertEquals("original prompt", data.getPrompt());
                 assertEquals("original source", data.getSource());
                 assertEquals("original summary", data.getSummary());
-                assertEquals(index == 0 ? 2 : 1, data.getMessages().size());
+                messages = data.getMessages();
             } else {
                 var data = assertInstanceOf(PrivateForwardMessageSendParamsData.class, params);
                 assertEquals(789L, data.getUserId());
                 assertEquals("original prompt", data.getPrompt());
                 assertEquals("original source", data.getSource());
                 assertEquals("original summary", data.getSummary());
-                assertEquals(index == 0 ? 2 : 1, data.getMessages().size());
+                messages = data.getMessages();
             }
+            var texts = messages.stream().map(message -> {
+                var node = assertInstanceOf(NodeTeaNekoContentPart.class, message.getContentPart());
+                assertEquals("456", node.getUserId());
+                assertEquals("bot", node.getNickname());
+                var text = assertInstanceOf(TextTeaNekoContentPart.class, node.getContents().getFirst().getContentPart());
+                return text.getText();
+            }).toList();
+            assertEquals(index == 0 ? List.of("first", "second") : List.of("third"), texts);
         }
         sent.getLast().succeed();
 

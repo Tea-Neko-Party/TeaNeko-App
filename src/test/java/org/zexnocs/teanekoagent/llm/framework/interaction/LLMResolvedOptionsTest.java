@@ -7,6 +7,7 @@ package org.zexnocs.teanekoagent.llm.framework.interaction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfig;
 import org.zexnocs.teanekoagent.llm.file_config.interfaces.ILLMFileConfigService;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMOptionsPolicy;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
@@ -59,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -96,6 +98,7 @@ class LLMResolvedOptionsTest {
         when(scanner.getBeansWithAnnotationAndInterface(LLMModel.class, ILLMModel.class))
                 .thenReturn(Map.of("离线适配器", IndependentPair.of(annotation, adapter)));
         when(defaults.findDefaultModelId()).thenReturn(Optional.of(LLMModelId.of("test")));
+        when(files.getConfig()).thenReturn(new LLMModelFileConfig());
         when(files.getDefaultOptions(any(), any())).thenAnswer(invocation ->
                 LLMModelOptions.merge(invocation.getArgument(1), configured.get()));
         models = new LLMModelService(scanner, files, defaults);
@@ -154,7 +157,8 @@ class LLMResolvedOptionsTest {
         var checked = models.resolveOptions(pinned);
         assertEquals("本轮模型", checked.getModel());
         models.call(pinned);
-        verifyNoInteractions(files, defaults);
+        verify(files, never()).getDefaultOptions(any(), any());
+        verifyNoInteractions(defaults);
         var actual = adapter.received.getFirst();
         assertEquals("本轮模型", actual.getModel());
         assertEquals(0.3, actual.getTemperature());
@@ -184,7 +188,8 @@ class LLMResolvedOptionsTest {
             assertThrows(IllegalArgumentException.class, () -> models.call(prompt));
             assertThrows(IllegalArgumentException.class, () -> adapter.call(prompt));
         }
-        verifyNoInteractions(files, defaults);
+        verify(files, never()).getDefaultOptions(any(), any());
+        verifyNoInteractions(defaults);
         assertTrue(adapter.received.isEmpty());
     }
 
@@ -193,7 +198,8 @@ class LLMResolvedOptionsTest {
         var prompt = new LLMPrompt(List.of(), LLMModelOptions.builder().provider("other").model("模型").build(),
                 LLMOptionsPolicy.RESOLVED);
         assertThrows(IllegalArgumentException.class, () -> models.call(LLMModelId.of("test"), prompt));
-        verifyNoInteractions(files, defaults);
+        verify(files, never()).getDefaultOptions(any(), any());
+        verifyNoInteractions(defaults);
         assertTrue(adapter.received.isEmpty());
     }
 
@@ -209,7 +215,8 @@ class LLMResolvedOptionsTest {
         assertThrows(IllegalArgumentException.class, () -> models.call(prompt));
         assertThrows(IllegalArgumentException.class, () -> adapter.call(prompt));
         assertTrue(adapter.received.isEmpty());
-        verifyNoInteractions(files, defaults);
+        verify(files, never()).getDefaultOptions(any(), any());
+        verifyNoInteractions(defaults);
     }
 
     /** 验证兼容的 provider/model 覆盖入口不会丢失已解析策略。 */
@@ -220,7 +227,8 @@ class LLMResolvedOptionsTest {
         models.call("test", "显式模型", pinned);
         assertEquals("显式模型", adapter.received.getFirst().getModel());
         assertFalse(adapter.received.getFirst().getMetadata().containsKey("vendor.newBase"));
-        verifyNoInteractions(files, defaults);
+        verify(files, never()).getDefaultOptions(any(), any());
+        verifyNoInteractions(defaults);
     }
 
     /** 验证解析策略留在本地控制面，不作为 Prompt 的 JSON 属性导出。 */
@@ -278,7 +286,8 @@ class LLMResolvedOptionsTest {
                 assertEquals(20, adapter.received.getFirst().getMaxTokens());
                 assertEquals(20, adapter.received.getLast().getMaxTokens());
             }
-            verifyNoInteractions(files, defaults);
+            verify(files, never()).getDefaultOptions(any(), any());
+            verifyNoInteractions(defaults);
         }
     }
 

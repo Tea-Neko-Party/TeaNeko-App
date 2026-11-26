@@ -5,13 +5,18 @@ package org.zexnocs.teanekocore.api_response;
 // 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 import org.junit.jupiter.api.Test;
+import org.zexnocs.teanekoagent.llm.file_config.LLMModelFileConfig;
 import org.zexnocs.teanekoagent.llm.file_config.interfaces.ILLMFileConfigService;
 import org.zexnocs.teanekoagent.llm.framework.input.LLMPrompt;
 import org.zexnocs.teanekoagent.llm.framework.input.interfaces.ILLMPrompt;
 import org.zexnocs.teanekoagent.llm.framework.message.LLMUserMessage;
 import org.zexnocs.teanekoagent.llm.framework.message.content.LLMContentListBuilder;
 import org.zexnocs.teanekoagent.llm.framework.message.content.TextLLMContentPart;
-import org.zexnocs.teanekoagent.llm.framework.model.*;
+import org.zexnocs.teanekoagent.llm.framework.model.AbstractLLMModel;
+import org.zexnocs.teanekoagent.llm.framework.model.LLMModelId;
+import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptions;
+import org.zexnocs.teanekoagent.llm.framework.model.LLMModelService;
+import org.zexnocs.teanekoagent.llm.framework.model.LLMProviderAccess;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ICredentialResolver;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.IDefaultModelResolver;
 import org.zexnocs.teanekoagent.llm.framework.model.interfaces.ILLMModel;
@@ -41,10 +46,18 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * LLM → 真实 APIResponseService → WebClient → 受控传输，不启动 Spring 或外部 HTTP。
@@ -132,6 +145,7 @@ class LLMExecutionIntegrationTest {
         var fixture = new APIResponseExecutionTest.Fixture(Schedulers.immediate());
         var model = new DeepSeekChatModel(fixture.service, provider -> new LLMProviderAccess("fake-key", null, null));
         var files = mock(ILLMFileConfigService.class);
+        when(files.getConfig()).thenReturn(new LLMModelFileConfig());
         when(files.getDefaultOptions(any(), any())).thenAnswer(invocation -> LLMModelOptions.merge(invocation.getArgument(1),
                 LLMModelOptions.builder().model("file-model").build()));
         var scanner = mock(IBeanScanner.class);

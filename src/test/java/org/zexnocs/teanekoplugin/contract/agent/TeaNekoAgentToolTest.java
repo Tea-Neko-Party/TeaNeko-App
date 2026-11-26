@@ -2,67 +2,80 @@ package org.zexnocs.teanekoplugin.contract.agent;
 
 // 2026/11/07：接口统一使用 I 前缀，调用合同与持久数据保持不变。
 
-import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolRegistry;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.stereotype.Service;
+import org.zexnocs.teanekoagent.component.AgentComponents;
 import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolContext;
 import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolMethods;
-import org.zexnocs.teanekocore.plugin.HostCapability;
-import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
-
-// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
-
+import org.zexnocs.teanekoagent.component.tool.TeaNekoAgentToolRegistry;
+import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentTool;
+import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentToolClass;
+import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentToolParam;
+import org.zexnocs.teanekoagent.llm.framework.LLMOperationRejectedException;
+import org.zexnocs.teanekoagent.llm.framework.message.content.ImageLLMContentPart;
+import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptionsSnapshot;
 import org.zexnocs.teanekoagent.llm.framework.tool.LLMToolBinding;
 import org.zexnocs.teanekoagent.llm.framework.tool.LLMToolCall;
 import org.zexnocs.teanekoagent.llm.framework.tool.LLMToolOutput;
 import org.zexnocs.teanekoagent.llm.framework.tool.LLMToolSet;
 import org.zexnocs.teanekoagent.llm.framework.tool.ToolInvocationContext;
 import org.zexnocs.teanekoagent.llm.framework.tool.ToolInvocationResult;
+import org.zexnocs.teanekoagent.llm.framework.tool.interfaces.ILLMToolCall;
+import org.zexnocs.teanekoagent.plugin.AgentPluginRuntime;
 import org.zexnocs.teanekoagent.runtime.AgentActivity;
 import org.zexnocs.teanekoagent.runtime.AgentActorContext;
 import org.zexnocs.teanekoagent.runtime.AgentDefinition;
 import org.zexnocs.teanekoagent.runtime.AgentRunRequest;
 import org.zexnocs.teanekoagent.runtime.AgentScope;
-
-// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
-
-import org.aopalliance.intercept.MethodInterceptor;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.springframework.aop.support.AopUtils;
-import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.stereotype.Service;
-import org.zexnocs.teanekoagent.component.AgentComponents;
-import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionFeature;
-import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionRuntime;
-import org.zexnocs.teanekoagent.llm.framework.LLMOperationRejectedException;
-import org.zexnocs.teanekoagent.llm.framework.message.content.ImageLLMContentPart;
-import org.zexnocs.teanekoagent.llm.framework.model.LLMModelOptionsSnapshot;
-import org.zexnocs.teanekoagent.llm.framework.tool.*;
-import org.zexnocs.teanekoagent.llm.framework.tool.interfaces.ILLMToolCall;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.MediaReplyFeature;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerReplyService;
-import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerReplyTools;
-import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentTool;
-import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentToolClass;
-import org.zexnocs.teanekoagent.component.tool.api.TeaNekoAgentToolParam;
-import org.zexnocs.teanekoagent.plugin.AgentPluginRuntime;
-import org.zexnocs.teanekoagent.runtime.*;
 import org.zexnocs.teanekocore.actuator.execution.ExecutionControl;
 import org.zexnocs.teanekocore.command.api.DefaultValue;
 import org.zexnocs.teanekocore.framework.composition.ComponentPatch;
 import org.zexnocs.teanekocore.framework.composition.EntityId;
 import org.zexnocs.teanekocore.framework.composition.EntitySnapshot;
 import org.zexnocs.teanekocore.framework.description.Description;
+import org.zexnocs.teanekocore.plugin.HostCapability;
+import org.zexnocs.teanekocore.plugin.PluginDeclarationScanner;
 import org.zexnocs.teanekocore.plugin.PluginDescriptor;
 import org.zexnocs.teanekocore.plugin.PluginRegistry;
+import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionFeature;
+import org.zexnocs.teanekoplugin.agent.expression.expression.ExpressionRuntime;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.MediaReplyFeature;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerReplyService;
+import org.zexnocs.teanekoplugin.agent.expression.sticker.StickerReplyTools;
+import org.zexnocs.teanekoplugin.contract.core.PluginRegistries;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+
+// 2026/11/07：模型能力迁入独立 LLM 子模块，保留业务协议和配置标识。
+// 2026/11/04：按依赖方向整理类型引用，业务标识和序列化数据不变。
 
 /**
  * 覆盖自动发现、代理、可信参数及异步结果边界，业务授权继续复用各工具原有测试。
@@ -97,9 +110,7 @@ class TeaNekoAgentToolTest {
             context.registerBean(ObjectMapper.class, () -> mapper);
             context.registerBean("virtualExecutor", ExecutorService.class, () -> executor, value -> value.setDestroyMethodName(""));
             // 2026/11/07：可停用工具来自真实插件，宿主能力独立且不可停用。
-            context.registerBean(PluginRegistry.class, () -> new PluginRegistry(List.of(
-                    () -> new PluginDescriptor("test.tools", "4.9.0-l", 1, Set.of())),
-                    List.of(new HostCapability("teaneko.agent", "4.9.0-l", Set.of()))));
+            context.registerBean(PluginRegistry.class, () -> PluginRegistries.enabled(List.of(new PluginDescriptor("test.tools", "4.9.0-l", 1, Set.of()))));
             context.registerBean("demoTools", DemoTools.class, () -> { created.incrementAndGet(); return new DemoTools(); }, value -> value.setLazyInit(true));
             context.register(TeaNekoAgentToolRegistry.class, AgentPluginRuntime.class);
             context.refresh();

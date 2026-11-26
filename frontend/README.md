@@ -6,6 +6,8 @@
 
 应用版本只由根目录 version.properties 管理，页面查询后端；package.json 不维护第二套应用版本。依赖版本及兼容性由锁文件固定，不直接追随不兼容的主版本升级。
 
+在 `frontend/` 执行 `npm test` 验证登录、开发代理和操作回执。页面用例临时构建生产页面，通过本机 Chrome 点击操作，网络使用合成 API。默认使用已安装的 Chrome，可通过环境变量 `CHROME_PATH` 指定 Chromium 可执行文件。
+
 ## 源码职责
 
 | 目录 | 职责 |

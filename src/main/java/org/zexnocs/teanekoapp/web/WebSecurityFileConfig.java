@@ -2,6 +2,7 @@ package org.zexnocs.teanekoapp.web;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreType;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.Setter;
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 本地 Web 认证根配置，凭据禁止普通导出，未启用时保留原机器接入方式。
+ * 本地 Web 认证根配置，控制台启停与机器令牌独立。
  * <br>2026/11/03：聊天配置区须在本地显式允许，扫描到第三方实现不会自动开放编辑。
  * <br>2026/11/03：管理资源增加独立白名单，变更同步撤销旧会话代次。
  * <br>2026/11/03：文件编辑区使用独立本地白名单，并参与认证快照换代。
@@ -32,28 +33,29 @@ import java.util.Map;
  *
  * <br>2026/11/07：登记插件总管理资源及精确白名单迁移版本，保留显式拒绝策略。
  * <br>2026/11/07：管理员登录后默认开放注册能力，本地白名单改为显式启用的限制策略。
+ * <br>2026/11/21：按实际授权值复用已校验的快照，集合原地变更后重新校验。
  * @author zExNocs
  * @date 2026/11/03
  * @since 4.7.0-l
- * @version 4.9.0-l
+ * @version 4.9.1-l
  */
 @Getter
 @Setter
 @FileConfig(value = "security", path = "web", type = FileConfigType.YAML, sensitive = true)
 public class WebSecurityFileConfig implements IFileConfigData {
-    private boolean enabled;
+    private volatile boolean enabled;
     @NonNull
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    private String adminToken = "";
+    private volatile String adminToken = "";
     @NonNull
-    private String publicOrigin = "";
+    private volatile String publicOrigin = "";
     @NonNull
-    private List<String> trustedProxies = List.of();
+    private volatile List<String> trustedProxies = List.of();
     @NonNull
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-    private Map<String, String> machineTokens = Map.of();
+    private volatile Map<String, String> machineTokens = Map.of();
     // 2026/11/07：新旧配置缺省都开放已注册能力；需要收紧时显式启用以下白名单。
-    private boolean localAllowlistEnabled;
+    private volatile boolean localAllowlistEnabled;
     // 2026/11/04：保留旧字段读取兼容；管理员聊天配置已不再使用该白名单。
     @NonNull
     private List<String> settingsSections = List.of("agent");
@@ -62,11 +64,11 @@ public class WebSecurityFileConfig implements IFileConfigData {
     private List<String> settingsGroups = List.of();
     // 2026/11/03：认证根配置不进入文件编辑白名单，文件类型仍由本地适配器固定。
     @NonNull
-    private List<String> fileSections = List.of("agent.main", "agent.models", "agent.personality", "agent.expression",
+    private volatile List<String> fileSections = List.of("agent.main", "agent.models", "agent.personality", "agent.expression",
             "agent.stickers", "agent.media", "agent.observability", "onebot.main", "web.chat");
     // 2026/11/07：仅显式启用本地限制时使用此列表，登录鉴权始终生效。
     @NonNull
-    private List<String> managementResources = List.of("teaneko.agent:activity", "agent.cognition:memory",
+    private volatile List<String> managementResources = List.of("teaneko.agent:activity", "agent.cognition:memory",
             "agent.cognition:profiles", "agent.cognition:personality", "agent.cognition:layers",
             "agent.automation:schedules", "teaneko.agent:library", "agent.cognition:memory-space",
             "agent.cognition:personality-space", "agent.cognition:profile-space", "agent.cognition:layers-space",
@@ -74,11 +76,15 @@ public class WebSecurityFileConfig implements IFileConfigData {
             "teaneko.core:plugins.change", "teaneko.core:plugins.operation", "teaneko.core:plugins.pages");
     // 2026/11/07：记录宿主管理功能首次配置迁移，空列表在限制模式下保持拒绝。
     private int pluginManagementVersion;
-    private int idleMinutes = 30;
+    private volatile int idleMinutes = 30;
     @NonNull
     // 2026/11/07：限制模式仅允许所列前缀；默认模式仍要求方法声明管理来源。
-    private List<String> consolePrefixes = List.of("/console");
-    private int absoluteHours = 8;
+    private volatile List<String> consolePrefixes = List.of("/console");
+    private volatile int absoluteHours = 8;
+
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private transient volatile Validated validated;
 
     /**
      * 固定配置及凭据，不把坏配置当作未配置令牌。
@@ -87,55 +93,21 @@ public class WebSecurityFileConfig implements IFileConfigData {
      * @throws IllegalArgumentException 当已启用配置不安全或边界无效时
      */
     public Snapshot snapshot() {
-        if (idleMinutes < 5 || idleMinutes > 120 || absoluteHours < 1 || absoluteHours > 24
-                || trustedProxies.size() > 16 || machineTokens.size() > 16 || settingsSections.size() > 16
-                // 2026/11/04：配置键保留已有管理器的大小写；授权仍按精确标识匹配。
-                || settingsSections.stream().anyMatch(value -> !value.matches("[a-zA-Z][a-zA-Z0-9_.-]{0,63}"))
-                || settingsSections.stream().distinct().count() != settingsSections.size()
-                || settingsGroups.size() > 16
-                || settingsGroups.stream().anyMatch(value -> !value.matches("[a-zA-Z][a-zA-Z0-9_.-]{0,63}"))
-                || settingsGroups.stream().distinct().count() != settingsGroups.size()
-                || fileSections.size() > 32 || fileSections.stream().anyMatch(value ->
-                !value.matches("[a-z][a-z0-9_.-]{0,63}"))
-                || fileSections.stream().distinct().count() != fileSections.size()
-                || managementResources.size() > 256 || managementResources.stream().anyMatch(value ->
-                !value.matches("[a-z][a-z0-9_.-]{0,63}:[a-z][a-z0-9.-]{0,63}"))
-                || managementResources.stream().distinct().count() != managementResources.size()
-                || consolePrefixes.size() > 32 || consolePrefixes.stream().anyMatch(value ->
-                        !value.matches("/[a-zA-Z][a-zA-Z0-9_-]{0,63}"))
-                || consolePrefixes.stream().distinct().count() != consolePrefixes.size()) {
-            throw new IllegalArgumentException("Web 会话期限或接入配置数量无效。");
+        var previous = validated;
+        if (previous != null && previous.source().matches(this)) {
+            return previous.policy();
         }
-        if (enabled) {
-            URI origin = URI.create(publicOrigin);
-            if (!"https".equals(origin.getScheme()) || origin.getHost() == null
-                    || origin.getRawUserInfo() != null || origin.getRawQuery() != null
-                    || origin.getRawFragment() != null || !origin.getRawPath().isEmpty()) {
-                throw new IllegalArgumentException("Web 外部来源必须是没有路径的完整 HTTPS 来源。");
-            }
-            if (!adminToken.isEmpty()) {
-                validateSecret(adminToken);
-            }
-            machineTokens.forEach((id, secret) -> {
-                if (!id.matches("[a-z][a-z0-9_-]{0,63}")) {
-                    throw new IllegalArgumentException("机器客户端标识无效。");
-                }
-                // 2026/11/04：空白机器令牌显式放行；非空值允许 1～256 字符，不包含内部空白。
-                if (secret.length() > 256 || !secret.isBlank() && secret.chars().anyMatch(Character::isWhitespace)) {
-                    throw new IllegalArgumentException("机器令牌最多二百五十六字符，非空令牌不能包含空白。");
-                }
-                if (!secret.isBlank() && secret.equals(adminToken)) {
-                    throw new IllegalArgumentException("机器凭据必须与管理员令牌分开配置。");
-                }
-            });
-        }
-        // 2026/11/04：空白策略归一化，握手证明和后续收发使用完全相同的值。
-        var normalizedTokens = new LinkedHashMap<String, String>();
-        machineTokens.forEach((id, secret) -> normalizedTokens.put(id, secret.isBlank() ? "" : secret));
-        return new Snapshot(enabled, adminToken, publicOrigin, List.copyOf(trustedProxies),
-                Map.copyOf(normalizedTokens), List.copyOf(settingsSections), List.copyOf(fileSections), List.copyOf(managementResources),
-                List.copyOf(consolePrefixes), idleMinutes, absoluteHours, List.copyOf(settingsGroups), localAllowlistEnabled);
+        // 校验和发布同一份不可变内容，调用方仍可能持有 setter 传入的集合。
+        var source = new Snapshot(enabled, adminToken, publicOrigin, List.copyOf(trustedProxies), Map.copyOf(machineTokens),
+                List.copyOf(fileSections), List.copyOf(managementResources), List.copyOf(consolePrefixes),
+                idleMinutes, absoluteHours, localAllowlistEnabled);
+        var policy = source.validate();
+        validated = new Validated(source, policy);
+        return policy;
     }
+
+    /** 同时保留已校验的原值与生效策略，以便识别归一化前的空白令牌。 */
+    private record Validated(Snapshot source, Snapshot policy) {}
 
     /**
      * @param secret 本地配置的随机秘密
@@ -163,13 +135,11 @@ public class WebSecurityFileConfig implements IFileConfigData {
      * @param publicOrigin 唯一外部 HTTPS 来源
      * @param trustedProxies 显式可信代理地址
      * @param machineTokens 独立机器接入凭据
-     * @param settingsSections 旧聊天配置区兼容值
      * @param fileSections 本地明确允许的文件区
      * @param managementResources 本地明确允许的管理资源
      * @param consolePrefixes 本地明确允许的指令台前缀
      * @param idleMinutes 空闲期限
      * @param absoluteHours 绝对期限
-     * @param settingsGroups 旧配置分组兼容值
      * @param localAllowlistEnabled 是否显式限制文件区、管理资源和指令台
      * @author zExNocs
      * @date 2026/11/03
@@ -180,9 +150,62 @@ public class WebSecurityFileConfig implements IFileConfigData {
     public record Snapshot(boolean enabled, @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String adminToken,
                            String publicOrigin, List<String> trustedProxies,
                            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) Map<String, String> machineTokens,
-                           List<String> settingsSections, List<String> fileSections, List<String> managementResources,
+                           List<String> fileSections, List<String> managementResources,
                            List<String> consolePrefixes,
-                           int idleMinutes, int absoluteHours, List<String> settingsGroups, boolean localAllowlistEnabled) {
+                           int idleMinutes, int absoluteHours, boolean localAllowlistEnabled) {
+        private boolean matches(WebSecurityFileConfig file) {
+            return enabled == file.enabled && localAllowlistEnabled == file.localAllowlistEnabled
+                    && idleMinutes == file.idleMinutes && absoluteHours == file.absoluteHours
+                    && adminToken.equals(file.adminToken) && publicOrigin.equals(file.publicOrigin)
+                    && trustedProxies.equals(file.trustedProxies) && machineTokens.equals(file.machineTokens)
+                    && fileSections.equals(file.fileSections) && managementResources.equals(file.managementResources)
+                    && consolePrefixes.equals(file.consolePrefixes);
+        }
+
+        private Snapshot validate() {
+            if (idleMinutes < 5 || idleMinutes > 120 || absoluteHours < 1 || absoluteHours > 24
+                    || trustedProxies.size() > 16 || machineTokens.size() > 16
+                    || fileSections.size() > 32 || fileSections.stream().anyMatch(value ->
+                    !value.matches("[a-z][a-z0-9_.-]{0,63}"))
+                    || fileSections.stream().distinct().count() != fileSections.size()
+                    || managementResources.size() > 256 || managementResources.stream().anyMatch(value ->
+                    !value.matches("[a-z][a-z0-9_.-]{0,63}:[a-z][a-z0-9.-]{0,63}"))
+                    || managementResources.stream().distinct().count() != managementResources.size()
+                    || consolePrefixes.size() > 32 || consolePrefixes.stream().anyMatch(value ->
+                            !value.matches("/[a-zA-Z][a-zA-Z0-9_-]{0,63}"))
+                    || consolePrefixes.stream().distinct().count() != consolePrefixes.size()) {
+                throw new IllegalArgumentException("Web 会话期限或接入配置数量无效。");
+            }
+            if (enabled) {
+                URI origin = URI.create(publicOrigin);
+                if (!"https".equals(origin.getScheme()) || origin.getHost() == null
+                        || origin.getRawUserInfo() != null || origin.getRawQuery() != null
+                        || origin.getRawFragment() != null || !origin.getRawPath().isEmpty()) {
+                    throw new IllegalArgumentException("Web 外部来源必须是没有路径的完整 HTTPS 来源。");
+                }
+                if (!adminToken.isEmpty()) {
+                    validateSecret(adminToken);
+                }
+            }
+            var normalizedTokens = new LinkedHashMap<String, String>();
+            for (var entry : machineTokens.entrySet()) {
+                var id = entry.getKey();
+                var secret = entry.getValue();
+                if (!id.matches("[a-z][a-z0-9_-]{0,63}")) {
+                    throw new IllegalArgumentException("机器客户端标识无效。");
+                }
+                // 2026/11/04：空白机器令牌显式放行；非空值允许 1～256 字符，不包含内部空白。
+                if (secret.length() > 256 || !secret.isBlank() && secret.chars().anyMatch(Character::isWhitespace)) {
+                    throw new IllegalArgumentException("机器令牌最多二百五十六字符，非空令牌不能包含空白。");
+                }
+                if (!secret.isBlank() && secret.equals(adminToken)) {
+                    throw new IllegalArgumentException("机器凭据必须与管理员令牌分开配置。");
+                }
+                normalizedTokens.put(id, secret.isBlank() ? "" : secret);
+            }
+            return normalizedTokens.equals(machineTokens) ? this : withMachineTokens(normalizedTokens);
+        }
+
         /**
          * 2026/11/07：默认开放注册文件表单，显式限制时仍按精确键匹配。
          * @param id 文件表单标识
@@ -217,8 +240,8 @@ public class WebSecurityFileConfig implements IFileConfigData {
          */
         public Snapshot withMachineTokens(Map<String, String> tokens) {
             return new Snapshot(enabled, adminToken, publicOrigin, trustedProxies, Map.copyOf(tokens),
-                    settingsSections, fileSections, managementResources, consolePrefixes, idleMinutes, absoluteHours,
-                    settingsGroups, localAllowlistEnabled);
+                    fileSections, managementResources, consolePrefixes, idleMinutes, absoluteHours,
+                    localAllowlistEnabled);
         }
 
         /** @return 不含配置和令牌的说明 */

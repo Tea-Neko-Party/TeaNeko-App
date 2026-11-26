@@ -5,10 +5,12 @@ import org.zexnocs.teanekocore.event.interfaces.IEvent;
 
 /**
  * 客户端接口，具有发送和接收 String 消息的能力。
+ * <br>2026/11/21：固定发送适配器可声明负责接收回执的客户端。
  *
  * @author zExNocs
  * @date 2026/02/20
  * @since 4.0.8
+ * @version 4.9.1-l
  */
 public interface IClient {
     /**
@@ -25,6 +27,11 @@ public interface IClient {
      */
     default void send(ISendData<?> data) {
         send(data.toSendString());
+    }
+
+    /** @return 接收此次发送回执的客户端实例 */
+    default IClient receiptSource() {
+        return this;
     }
 
     /**
